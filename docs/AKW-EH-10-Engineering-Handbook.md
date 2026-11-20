@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-EH-10 |
 | **Document type** | Engineering Handbook / Developer Playbook — onboarding, learning path, coding standards, front-end architecture, change checklists, test strategy and test plan |
-| **Version** | 1.1 |
+| **Version** | 1.7 |
 | **Status** | Approved |
 | **Classification** | Internal |
 | **Owner** | Lead Engineer |
@@ -19,6 +19,12 @@
 | **Version** | **Date** | **Author** | **Change** |
 | 1.0 | 2026-10-30 | Platform team | Consolidated into the enterprise document set |
 | 1.1 | 2026-10-31 | Platform team | Added "This document answers" and "Abbreviations used in this document" blocks after document control |
+| 1.2 | 2026-11-09 | Platform team | ADR-013 stack split (Core / API / Monitoring); new post-rebuild identifiers; DNS corrected to Route 53 |
+| 1.3 | 2026-11-20 | Platform team | Change checklist "Add a module (module kit)"; helper sync is auto-discovered; unit-test harness `scripts/module-tests`; four stacks |
+| 1.4 | 2026-11-20 | Platform team | Module-kit option reference under the "Add a module" checklist |
+| 1.5 | 2026-11-20 | Platform team | Module-kit reference: view, ctx._undo, nextNumber, notify; module registry replaces hand-written routes and menu lines |
+| 1.6 | 2026-11-21 | Platform team | Module registry: pages with their own component (`load`); the patient portal is outside the staff app shell |
+| 1.7 | 2026-11-21 | Platform team | Older Lambdas: replay memory through `_shared/idempotency.js` |
 
 ## This document answers
 
@@ -340,7 +346,7 @@ Everything in this path is **read-only**. We are learning, not changing. If you 
 #### Day 4 — The AWS services at a glance
 - **Read:** [`AKW-SAD-02-Solution-Architecture-Document.md`](AKW-SAD-02-Solution-Architecture-Document.md) sections 0, 1, 2, 3, 6. Just those for today.
 - **Look:** in the AWS console, open each of Cognito, KMS, CloudFront, IAM in a tab. Just look at the main page; do not click anything that changes.
-- **Draw:** a simple architecture doodle. In the middle: "AkwadonaCdkStack". Four arrows out of it to boxes labelled "Cognito (user register)", "KMS (safes)", "CloudFront (CDN)", "IAM (badges)".
+- **Draw:** a simple architecture doodle. In the middle: four boxes — "AkwadonaCoreStack", "AkwadonaApiStack", "AkwadonaModulesStack", "AkwadonaMonitoringStack". Four arrows out of it to boxes labelled "Cognito (user register)", "KMS (safes)", "CloudFront (CDN)", "IAM (badges)".
 - **Self-check:**
   - What does Cognito store?
   - What is in a JWT (JSON Web Token)?
@@ -483,7 +489,7 @@ Everything in this path is **read-only**. We are learning, not changing. If you 
   - Why that choice?
 
 #### Day 2 — The Lambda factory
-- **Read:** `akwadona-cdk/lib/akwadona-cdk-stack.ts` — find the `createLambda(...)` helper function. Read it in full.
+- **Read:** `akwadona-cdk/lib/akwadona-api-stack.ts` — find the `createLambda(...)` helper function. Read it in full.
 - **Look:** count the uses of `createLambda` in the stack. Note the arguments passed each time. Note how memory size and timeout differ.
 - **Draw:** a factory conveyor belt. In goes `name + path + env`. Out comes `{Lambda function, IAM role, log group, API Gateway integration}`.
 - **Self-check:**
@@ -819,7 +825,7 @@ Flow:
 
 | # | Rule |
 |---|---|
-| IaC-1 | `cdk synth` → resource count ≤ 500 → `cdk diff` reviewed → `cdk deploy` |
+| IaC-1 | `cdk synth` → resource count of **each** stack ≤ 500 (`cdk.out/AkwadonaApiStack.template.json` is the one that grows) → `cdk diff` reviewed → `cdk deploy --all` |
 | IaC-2 | One GSI per deploy |
 | IaC-3 | Stateful resources are `RETAIN`; never remove `deletionProtection` |
 | IaC-4 | New tenant slug → `tenantSlugs[]`, callback URLs, `PROTECTED_TENANT_IDS` after onboarding is confirmed |
@@ -852,16 +858,50 @@ Flow:
 ## 5. Change checklists
 
 **Add a Lambda**
-1. Copy an existing folder of the same shape (read-only → `getPatientByID`; mutating → `createPatient`; module → `akwadona-pharmacy`).
+1. **First ask: can this be a module-kit module?** (next checklist). If not — copy an existing folder of the same shape (read-only → `getPatientByID`; mutating → `createPatient`; module → `akwadona-pharmacy`).
 2. Keep the handler spine (BE-1). Copy `crypto.js` / `throttle.js` / `plan-defaults.js` from `_shared/`.
-3. CDK: `fn(...)` with `functionName`; add to `readOnlyFunctions` **or** `readWriteFunctions`; add routes with `route(...)` or a `{proxy+}`.
-4. `cdk synth`; resource count ≤ 500.
+3. CDK (`lib/akwadona-api-stack.ts`): `fn(...)` with `functionName`; add to `readOnlyFunctions` **or** `readWriteFunctions`; add routes with `route(...)` or a `{proxy+}`.
+4. `cdk synth`; API stack resource count ≤ 500.
 5. Add the route to `scripts/security-tests/safe/02-unauthenticated.js` `ROUTES`; if it has tenant data, to `destructive/10-cross-tenant-crud.js`.
 6. AKW-FS-03: new operations row(s) + business rules; AKW-ICD-04: payloads; AKW-SAD-02 Appendix B: inventory row.
 
+**Add a module (module kit — the default for anything new, ADR-017)**
+1. Back end: new folder `lambda/akwadona-<module>/` with `index.js` that calls `kit.createHandler({ module, entities, custom, scheduled })`. Copy `akwadona-outpatient/index.js` as the pattern. For each entity state: `fields` (whitelist), `phi` (encrypted), `required`, `enums`, `rules`, `defaults`, `transitions`, `roles`, and `scope` if a role must see only its own rows.
+2. Put empty files `crypto.js`, `throttle.js`, `plan-defaults.js`, `module-kit.js` in the folder, then run `node scripts/sync-shared-helpers.js` — it fills them from `_shared/`.
+3. CDK (`lib/akwadona-modules-stack.ts`): one line — `kitModule('<Id>', 'akwadona-<module>', '<module>')`. Keep `<module>` short; the role is named `AkwadonaModulesStack-<module>-ServiceRole` (64-character limit).
+4. Tests: add `scripts/module-tests/<name>.test.js` (copy `batch1.test.js`): role gates, another hospital's id → 404, each workflow arrow, encryption at rest. `node scripts/module-tests/run.js` must print `0 failed`.
+5. Screen: a config file in `src/app/modules/<module>.config.ts`; **one line** in `src/app/modules/module-registry.ts` (path, menu key, icon, config, roles) — the router and the side menu both read it; the `menu.<module>` key in all six `public/i18n/*.json` files. A page that needs its own screen instead of the generic one (Reports) sets `load` in the registry instead of `config`. The patient portal is **not** in the registry: it is a top-level route outside the staff layout, with its own sign-in (`portal-auth.service.ts`) and its own API calls (`portal-api.service.ts`) — never use the staff services or interceptors from it. A new staff role also needs a line in `auth.service.ts` (`UserRole`, `parseRole`) and a Cognito group in `akwadona-core-stack.ts`.
+6. `cdk synth` (Modules stack ≤ 500) and `ng build`.
+7. Security suite: add the routes to `safe/02-unauthenticated.js`, the by-id paths to `safe/04-enumeration.js`, one entity to `destructive/10-cross-tenant-crud.js`.
+8. Docs: AKW-FS-03 (new section + constants), AKW-ICD-04 (routes), AKW-SAD-02 Appendix B.
+
+**Module-kit options you will actually use** (full list in the header of `_shared/module-kit.js`)
+
+| Option | What it is for | Example |
+|---|---|---|
+| `fields` | The only attributes a request may set. Leave out anything the server must own (status, slot, bed). | beds: no `status` |
+| `phi` | Encrypted attributes. Never filter or sort on them in DynamoDB. | `patientName`, `note` |
+| `transitions` + `initialStates` | Allowed status arrows; allowed first states (default: only the default value). | referral `draft → sent` |
+| `lockedWhen(row)` | Closed rows: no edit, no action. An action that must run on one sets `allowWhenLocked`. | surgery `complete` |
+| `actions.<name>` | A workflow button. Returns the patch to apply, or throws `kit.httpError`. `repeatable: true` if pressing twice is legitimate. | `triage`, `schedule` |
+| `scope(row, ctx)` | Row-level visibility (returns 404 outside it). | doctors see own referrals |
+| `beforeCreate` / `rollbackCreate` | Checks and reservations before the row is written; undo if the write fails. | take a bed |
+| `afterWrite(now, before, ctx)` | Keep other rows in step. Failures are logged, not returned. | free the old bed |
+| `afterList(rows, ctx)` | Add display-only attributes. | patient name on a bed |
+| `sort(a, b)` | Custom list order. | emergency board |
+| `tools.setPlain(tenantId, pk, patch, guardField, guardValue)` | Atomic change of **plain** attributes with a guard — the way to make "only one can win" true. | bed `available → occupied` |
+| `roles.remove` | Who may delete. Default: administrators only. | — |
+| `view(row, ctx)` | Remove fields a role should not receive (done on the server). | radiology and the front desk |
+| `ctx._undo = async () => …` | Set inside an action after reserving something; the kit calls it if the row cannot be saved. | give the bed back |
+| `tools.nextNumber(tenantId, 'INVOICE')` | Next number in a per-hospital series; atomic. | invoice, receipt, PO, accession numbers |
+| `tools.notify(tenantId, actor, { audience, doctorId, title, message, … })` | Drop a message in the staff inbox; never fails the action. | critical lab result |
+| *(automatic)* revision guard | Every save checks the row is unchanged since it was read → 409 for the second writer (ADR-018). Nothing to write. | two cashiers, one invoice |
+
+**Replay protection in an older (non-kit) Lambda** — never write an `IDEMP#` key by hand. Put empty `idempotency.js` (and `crypto.js` if the answer can hold patient data) in the folder, run `node scripts/sync-shared-helpers.js`, and use the three one-line helpers shown at the top of `_shared/idempotency.js`. Reference data with no patient data passes `{ plain: true }`.
+
 **Add a field to PATIENT / DOCTOR**
 1. Decide plaintext / encrypted / hashed (AKW-SAD-02 §5.1.2). PHI → encrypted.
-2. Encrypted → `PATIENT_PHI_FIELDS` in `_shared/crypto.js` → copy to 17 folders. Hashed → `PATIENT_HASH_FIELDS` too.
+2. Encrypted → `PATIENT_PHI_FIELDS` in `_shared/crypto.js` → `node scripts/sync-shared-helpers.js` (copies to every folder that has `crypto.js`). Hashed → `PATIENT_HASH_FIELDS` too.
 3. Never reference an encrypted field in a DynamoDB expression (BE-4).
 4. `normalizePatient()` in every list/get Lambda; Angular model; AKW-FS-03 §4 rules; AKW-ICD-04.
 

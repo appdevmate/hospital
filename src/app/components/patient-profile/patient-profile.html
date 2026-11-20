@@ -127,8 +127,15 @@
                         <p class="record-text blood-group">{{ patient.bloodGroup }}</p>
                     </div>
                     }
+                    @if (patient.emergencyContactName || patient.emergencyContactPhone) {
+                    <div class="info-card">
+                        <h4><i class="pi pi-phone mr-2" style="color:#F59E0B;"></i>Emergency Contact</h4>
+                        <p class="record-text">{{ patient.emergencyContactName | titlecase }}@if (patient.emergencyContactRelation) { <span> ({{ patient.emergencyContactRelation }})</span> }</p>
+                        @if (patient.emergencyContactPhone) { <p class="record-text">{{ patient.emergencyContactPhone }}</p> }
+                    </div>
+                    }
                     @if (!patient.medicalHistory && !patient.allergies?.length && !patient.medications?.length &&
-                    !patient.bloodGroup) {
+                    !patient.bloodGroup && !patient.emergencyContactName && !patient.emergencyContactPhone) {
                     <div class="empty-state"><i class="pi pi-file-edit"></i>
                         <p>No medical records found. Edit patient to add medical information.</p>
                     </div>

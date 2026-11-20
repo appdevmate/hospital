@@ -34,4 +34,4 @@ Each skill produces structured output (verdict, recommendation, checklist, forma
 
 ## Attribution
 
-Authored by Claude Opus 4.7 (claude-opus-4-7) during the 2026-10-02 full-repo audit, after the May→October gap. Grounded in the document set (AKW-DR-00), `lib/akwadona-cdk-stack.ts`, and the `akwadona-cdk/lambda/*` sources.
+Authored by Claude Opus 4.7 (claude-opus-4-7) during the 2026-10-02 full-repo audit, after the May→October gap. Grounded in the document set (AKW-DR-00), `lib/akwadona-core-stack.ts / akwadona-api-stack.ts`, and the `akwadona-cdk/lambda/*` sources.

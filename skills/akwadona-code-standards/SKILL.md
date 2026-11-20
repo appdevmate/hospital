@@ -5,12 +5,12 @@ description: Use when writing, editing, or reviewing Akwadona code — Lambda ha
 
 # Akwadona Code Standards
 
-The platform has 42 Lambdas (39 API-serving + pre-token, seed, create-users), 2 CDK stacks (edge/WAF stack currently not deployed), 23 Angular services, and 30+ numbered docs. Consistency matters more than cleverness. Match the shape of what already exists.
+The platform has 42 Lambdas (39 API-serving + pre-token, seed, create-users), 3 CDK stacks — `AkwadonaCoreStack` (stateful), `AkwadonaApiStack` (Lambdas + routes), `AkwadonaMonitoringStack` (alarms) — plus an edge/WAF stack not deployed, 23 Angular services, and 30+ numbered docs. Consistency matters more than cleverness. Match the shape of what already exists.
 
 ## 1. Lambda conventions
 
 ### 1.1 Factory signature
-Lambdas are built with the `fn()` helper in `lib/akwadona-cdk-stack.ts`:
+Lambdas are built with the `fn()` helper in `lib/akwadona-api-stack.ts`:
 ```ts
 fn(logicalId, folder, handler, runtime?, extraEnv?, { memorySize?, functionName? })
 ```

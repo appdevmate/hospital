@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-RR-12 |
 | **Document type** | Risk Register + Technical Debt Register + Product Backlog (single living register) |
-| **Version** | 1.1 |
+| **Version** | 1.7 |
 | **Status** | Approved |
 | **Classification** | Internal |
 | **Owner** | Founder (risk owner); Lead Engineer (debt owner) |
@@ -19,6 +19,12 @@
 | **Version** | **Date** | **Author** | **Change** |
 | 1.0 | 2026-10-30 | Platform team | Consolidated into the enterprise document set |
 | 1.1 | 2026-10-31 | Platform team | Added "This document answers" and "Abbreviations used in this document" blocks after document control |
+| 1.2 | 2026-11-09 | Platform team | ADR-013 stack split (Core / API / Monitoring); new post-rebuild identifiers; DNS corrected to Route 53 |
+| 1.3 | 2026-11-20 | Platform team | Batch 1: R-01 updated (four stacks), R-14 and D-01 partly repaid, R-21…R-26 and D-09…D-11 added |
+| 1.4 | 2026-11-20 | Platform team | Batch 2: R-27, R-28, R-29; D-12, D-13, D-14; R-01 and R-14 counts refreshed |
+| 1.5 | 2026-11-20 | Platform team | Batch 3: R-29 reduced (ADR-018, undo), R-30…R-32, D-15…D-18; counts refreshed |
+| 1.6 | 2026-11-21 | Platform team | Batch 4: R-33…R-36; counts refreshed |
+| 1.7 | 2026-11-21 | Platform team | R-30 closed (shared idempotency helper in the 22 older Lambdas); D-01 helper count |
 
 ## This document answers
 
@@ -93,7 +99,7 @@
 
 | ID | Risk | L | I | Score | Mitigation in place | Action to close | Owner | Target |
 |---|---|---|---|---|---|---|---|---|
-| R-01 | **CloudFormation 500-resource ceiling** (496 used) blocks alarms, WAF, probes; a deploy can fail | 4 | 4 | **16** | Catch-all routes; shared managed policy | Stack split (ADR-013) | Lead Eng | Q4 2026 |
+| R-01 | ~~CloudFormation 500-resource ceiling~~ **CLOSED 2026-11-09**, re-checked 2026-11-20 — four stacks (ADR-013, ADR-017): Core 62, API 442, Modules 203, Monitoring 7 | 1 | 2 | 2 | Four budgets; `cdk synth` prints the count per stack | **Do not add to the API stack.** New modules go to `AkwadonaModulesStack` (13 resources each; room for ~22 more) | Lead Eng | Ongoing |
 | R-02 | **Per-row DEK** makes sorted/searched lists O(tenant rows) and KMS-bound; a 10k-patient tenant will see multi-second first loads | 3 | 4 | **12** | DEK cache; 32-wide concurrency; 20k ceiling | Per-tenant DEK, `_kms_v: 2`, backfill | Lead Eng | Q1 2027 |
 | R-03 | **MFA optional** for Operator/Admin — phishable admin credentials | 3 | 5 | **15** | Advanced Security; 12-char policy | Enrol all operators/admins; flip `Mfa.REQUIRED` | Founder | Q4 2026 |
 | R-04 | **Undeployed 2026-10-29 change set** — known critical fixes (operator key deletion, reference-data auth) are not live | 5 | 5 | **25** | None until deployed | Run AKW-OPS-08 §3a | Founder | Immediate |
@@ -106,26 +112,52 @@
 | R-11 | **DR runbook never drilled** — real RTO unknown | 3 | 4 | **12** | PITR; rebuild runbook documented | Quarterly drill, first Q1 2027 | Ops | Q1 2027 |
 | R-12 | **No independent penetration test** | 3 | 4 | **12** | Internal suite | Engage tester | Founder | Q4 2026 |
 | R-13 | **No AWS Config / GuardDuty / Security Hub** | 3 | 3 | 9 | CloudTrail; 2 alarms | Enable after ADR-013 | Ops | Q1 2027 |
-| R-14 | **No unit tests** — only manual + security suites | 4 | 3 | **12** | Security suite; manual plan | Jest on `_shared/*` and the two list Lambdas first | Lead Eng | Q1 2027 |
+| R-14 | **Unit tests cover only the module kit** — the 39 older Lambdas still have manual + security suites only | 4 | 3 | **12** | `scripts/module-tests/run.js` (654 checks on the kit, fifteen modules and the replay helper, no AWS needed); security suite; manual plan | Same harness for `_shared/crypto.js` and the two list Lambdas | Lead Eng | Q1 2027 |
 | R-15 | **No data-retention policy** — soft-deleted rows and documents grow forever | 2 | 3 | 6 | Audit retention is correct | Retention schedule per folder/entity; TTL where legal | DPO | Q2 2027 |
 | R-16 | **No dev/staging stack** — destructive tests have nowhere safe to run | 4 | 3 | **12** | Suite refuses prod by default | Second account + `cdk deploy` with `CDK_DEPLOY_ACCOUNT` | Ops | This quarter |
 | R-17 | **Single-person dependency** — founder is Security Officer, DPO, on-call, and approver | 4 | 4 | **16** | Documentation set | Name a second on-call; external DPO service | Founder | Q1 2027 |
 | R-18 | **Stale deploy scripts** (`deploy.ps1`, `deploy-push-commands.txt`) still point at dead Tiryaq resources | 3 | 2 | 6 | AKW-OPS-08 is authoritative | Delete or regenerate from live IDs | Ops | This quarter |
 | R-19 | **Reference data is global** — one hospital's admin can change departments for all | 2 | 3 | 6 | Admin/operator gate (2026-10-29) | Per-tenant reference data | Product | Backlog |
 | R-20 | **GSI2 unused, `email-index` legacy** — storage cost, confusion | 1 | 1 | 1 | Documented | Remove when a GSI slot is needed | Lead Eng | Backlog |
+| R-21 | **Doctor id has two formats** — appointment and consultation rows store `DOCTOR#<uuid>`, the login token carries the bare `<uuid>`; the appointments Lambda still scopes doctors by `doctorEmail` in places | 3 | 3 | 9 | Module kit compares ids with and without the prefix (`sameId`); the doctor–patient link rows were corrected 2026-11-20 | Store the bare uuid everywhere; one backfill; scope by `doctorId` only | Lead Eng | Q1 2027 |
+| R-22 | **`updatePatient` and `updateDoctor` accept any field name** (no whitelist) — a caller in the right role can add arbitrary attributes or overwrite `createdAt` / `dataClass` (not `tenantId` or keys — those are protected) | 2 | 3 | 6 | Protected-field list; role gate; audit row | Field whitelist as in the module kit | Lead Eng | Q1 2027 |
+| R-23 | **Reminder e-mail needs SES production access** — until `akwadona.com` is verified and the account is out of the SES sandbox every reminder is logged `failed` | 4 | 2 | 8 | Failure is logged, job continues; in-app notes still work | AKW-OPS-08 §7 steps; request production access | Ops | Before first tenant go-live |
+| R-24 | **One clock offset for all hospitals** (`TENANT_UTC_OFFSET_MINUTES = 180`) — a hospital outside UTC+3 gets reminders at the wrong time | 2 | 2 | 4 | All current prospects are in Qatar | `utcOffsetMinutes` on the TENANT row | Product | On first non-Qatar tenant |
+| R-25 | **Role names in the API and Core stacks are generated** — CloudFormation may cut a long name before the word `ServiceRole`, and the tenant key policy matches on that word; an affected Lambda would fail to decrypt | 2 | 4 | 8 | Modules stack uses fixed names; no failure seen so far | After the next deploy list the roles (AKW-OPS-08 §5) and give any truncated one a fixed name | Lead Eng | Next deploy |
+| R-26 | **Module-kit lists load up to 5,000 rows and filter in memory** | 2 | 3 | 6 | Ceiling; DEK cache | Date-keyed GSI query for the busiest entities when a tenant passes ~2,000 rows | Lead Eng | Backlog |
+| R-27 | **Theatre and surgeon overlap is checked by read-then-write** — two schedule requests in the same split second could both pass (appointments have the same pattern). Beds do not have this problem (conditional write). | 1 | 4 | 4 | One theatre coordinator in practice; the list shows the clash at once | DynamoDB transaction with a per-theatre-day version row | Lead Eng | Before a hospital with >4 theatres |
+| R-28 | **Vitals alert ranges are a simple adult screen** written by engineers (NUR-4), and the triage targets (ER-3) are generic — neither has been approved by a clinician | 3 | 4 | **12** | Shown as "look again at", not as a score; documented as not validated | Clinical lead of the first hospital reviews and signs NUR-3, NUR-4, ER-3; make ranges per-hospital settings | Founder | Before first clinical go-live |
+| R-29 | **Bed, patient card and stay are separate writes, not one transaction** — if the Lambda dies between them a bed can show occupied with no patient | 1 | 3 | 3 | Bed is always taken first (never two patients); revision counter on every row (ADR-018); a failed save gives the reserved bed back; admin "Free a stuck bed" button | TransactWrite for admit / transfer / discharge | Lead Eng | Backlog |
+| R-30 | ~~Older Lambdas remembered idempotent answers in clear text under a key with no hospital in it~~ **CLOSED 2026-11-21** — the 22 older Lambdas now use `_shared/idempotency.js`: key `IDEMP#<tenantId>#<id>`, hospital compared on read, answer encrypted with the hospital key (not stored at all if it cannot be encrypted). Proven by `scripts/module-tests/r30-idempotency.test.js` and the replay probe in `security-tests/destructive/10`. | 1 | 5 | 5 | Per-hospital key; tenant check; envelope encryption; 24 h expiry | Run the destructive suite on the dev stack after deploy | Lead Eng | Closed |
+| R-31 | **Critical lab / imaging alerts are in-app only** — a doctor who is not looking at the application does not learn of a critical result | 3 | 4 | **12** | Red inbox message; "critical, not acknowledged" counters on both screens until a doctor acknowledges; lab still phones as today | E-mail / SMS / pager to the ordering doctor through the notifications connectors; escalation when not acknowledged in N minutes | Product | Before first clinical go-live |
+| R-32 | **Catalogue values are clinical decisions** — normal and critical ranges in the lab catalogue, and which studies count as "uses contrast", are typed by hospital staff and drive alerts | 2 | 4 | 8 | Range sanity checks; values are copied to each order so history is stable | Lab director signs off the catalogue; export for review | Founder | Before first clinical go-live |
+| R-33 | **The patient portal is the first part of the platform open to the public** — a patient account is a new way in, from any device | 3 | 5 | **15** | Separate pool and authorizer (ADR-019); identity attributes immutable; every answer filtered by them; issuer re-checked in the Lambda; accounts switched off take effect at once; 3 open requests per patient; audit of every read of results | Penetration test of `/portal` before the first patient is invited; MFA required for patient accounts after a pilot; WAF in front (R-05) | Founder | Before first patient invitation |
+| R-34 | **Patient invitation e-mails go through Cognito's built-in sender** — about 50 messages a day, generic sender address, may land in spam | 4 | 2 | 8 | Invitations can be resent | Point the patient pool at SES `noreply@akwadona.com` (same as reminders, R-23) | Ops | Before first patient invitation |
+| R-35 | **Legal standing of electronic consent not reviewed** — drawn and typed signatures, witness rules and form wording have not been checked against Qatar law and each hospital's policy | 3 | 4 | **12** | Fingerprint proves the form was not changed; paper scan option; witness recorded | Counsel review of FRM-4…FRM-6; hospital's consent policy signed off per template | Founder | Before first clinical go-live |
+| R-36 | **Staff files hold personal data of employees** (address, phone, licence numbers) under the same encryption as patients, but outside the patient-data processes (DPIA, retention) | 2 | 3 | 6 | Encrypted; HR-only access; no salary or bank data | Add employee data to the DPIA (AKW-CCM-06) and a retention rule for terminated staff | DPO | Q1 2027 |
 
 ## 2. Technical debt register
 
 | ID | Debt | Created by | Interest paid today | Repayment |
 |---|---|---|---|---|
-| D-01 | Copied shared helpers (17 × `crypto.js`, 40 × `throttle.js`) | ADR-006 | Manual hash checks every change | `scripts/sync-shared-helpers.js` in a pre-commit hook |
+| D-01 | Copied shared helpers (38 × `crypto.js`, 56 × `throttle.js`, 15 × `module-kit.js`, 22 × `idempotency.js`) | ADR-006 | One command before each deploy | `scripts/sync-shared-helpers.js` now auto-discovers targets and has `--check`; still to do: run it in a pre-commit hook |
 | D-02 | 4 reference-data Lambdas still `Scan` (tiny global set) | Inception | Negligible now | Convert to `EntityType-index` Query when touched |
 | D-03 | `GSI2` and `email-index` are legacy | ADR-002/003 | GSI write/storage cost | R-20 |
 | D-04 | Hard-coded `tenantSlugs[]` and `PROTECTED_TENANT_IDS` in CDK | ADR-016 | Redeploy per tenant | Read from a parameter / the TENANT rows at synth |
-| D-05 | No Lambda warmers except pre-token (removed for resource budget) | ADR-005 | Cold starts on quiet mornings | After ADR-013, or provisioned concurrency on the 3 hottest |
+| D-05 | No Lambda warmers except pre-token (removed for resource budget) | ADR-005 | Cold starts on quiet mornings | Budget now exists (ADR-013 done) — add an EventBridge warmer in Monitoring for the 3 hottest Lambdas, or provisioned concurrency |
 | D-06 | `deploy.ps1` stale | Rename rebuild | Confusion | R-18 |
 | D-07 | Angular bundle not audited for size since Tailwind v4 | — | Unknown | `ng build --stats-json` + budget in `angular.json` |
 | D-08 | Operator console lacks per-tenant branding/billing | Scope | Manual work | Backlog |
+| D-09 | SMS reminders are a connector stub (`sendSms`) | ADR-017 batch 1 | Patients without e-mail get no reminder | Contract a provider (SNS or a regional gateway); implement the one function |
+| D-10 | Waiting-list *book* and follow-up *schedule* ask the user to type the appointment number | Batch 1 scope | Two-step work at the front desk | Create the appointment from the dialog |
+| D-11 | Older module pages (blood bank, pharmacy, appointments) are hand-written, not on the generic module page | History | Two UI patterns to maintain | Migrate when each is next changed |
+| D-12 | Legacy `/patients/{id}/surgeries` and `/surgeries/{id}` Lambdas (`listAllSurgeriesForPatientByID`, `getSurgeryByID`) and their routes read a placeholder row shape no screen uses | Inception | Stack budget; confusion with `/surgery` | Delete the two Lambdas and their routes after confirming no data exists |
+| D-13 | Emergency → ward is two steps (admit on Inpatient, then link on the board); medication doses are typed, not generated from pharmacy prescriptions | Batch 2 scope | Double entry | "Admit" button on the board; dose schedule from `PRESCRIPTION` rows |
+| D-14 | Ward `genderPolicy` is stored but not enforced at admission (patient gender is not read) | Batch 2 scope | Rule exists only on paper | Read `gender` from the patient row in `beforeCreate` |
+| D-15 | A payer payment is recorded on the claim (Insurance) and again on the invoice (Billing, method "insurance") | Batch 3 scope | Double entry; the two can disagree | `record-payment` posts the payment line to the invoice |
+| D-16 | Two billing areas: the older per-patient payments / invoices pages (§13) and the new Billing module (§13a) | History | Users must know which one to use | Migrate old payment rows into invoices; retire the old pages and five Lambdas |
+| D-17 | Lab and imaging orders typed inside a consultation (§8) do not create orders in Laboratory / Radiology | Batch 3 scope | Double entry for doctors | On consultation sign-off, create `LAB_ORDER` / `RAD_ORDER` rows |
+| D-18 | Prices in the lab and radiology catalogues are not linked to the Billing price list; nothing is charged automatically | Batch 3 scope | Manual invoicing | Charge capture: a verified result / performed study / bed day adds an invoice line |
 
 ## 3. Product backlog (from the former `AKW-RR-12-Risk-and-Debt-Register.md`)
 

@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-SAD-02 |
 | **Document type** | Solution Architecture Document — covers High-Level Design (HLD) and Low-Level Design (LLD) |
-| **Version** | 1.1 |
+| **Version** | 1.6 |
 | **Status** | Approved |
 | **Classification** | Confidential — Internal |
 | **Owner** | Solution Architect |
@@ -17,8 +17,13 @@
 | Revision history | | | |
 |---|---|---|---|
 | **Version** | **Date** | **Author** | **Change** |
-| 1.0 | 2026-10-30 | Platform team | Consolidated six source documents into one SAD; verified every statement against `akwadona-cdk/lib/akwadona-cdk-stack.ts` and the Lambda sources as of the 2026-10-29 change set |
+| 1.0 | 2026-10-30 | Platform team | Consolidated six source documents into one SAD; verified every statement against `akwadona-cdk/lib/akwadona-api-stack.ts` and the Lambda sources as of the 2026-10-29 change set |
 | 1.1 | 2026-10-31 | Platform team | Added "This document answers" and "Abbreviations used in this document" blocks after document control |
+| 1.2 | 2026-11-09 | Platform team | ADR-013 stack split (Core / API / Monitoring); new post-rebuild identifiers; DNS corrected to Route 53 |
+| 1.3 | 2026-11-20 | Platform team | Fourth stack `AkwadonaModulesStack` and the module kit (ADR-017); Appendix B: `akwadona-outpatient`, `akwadona-notifications`; EventBridge reminder rule; SES send path |
+| 1.4 | 2026-11-20 | Platform team | Appendix B: `akwadona-inpatient`, `akwadona-nursing`, `akwadona-emergency`, `akwadona-surgery`; Modules stack now 81 resources |
+| 1.5 | 2026-11-20 | Platform team | Appendix B: laboratory, radiology, billing, insurance, inventory Lambdas; Modules stack 146 resources; Cognito group Stores |
+| 1.6 | 2026-11-21 | Platform team | Batch 4: patient user pool + second authorizer (ADR-019); Appendix B: forms, hr, reports, portal Lambdas; Modules stack 203 resources |
 
 ## This document answers
 
@@ -162,7 +167,7 @@
 | **XSS** | Cross-Site Scripting | An attack that injects a malicious script into a web page. |
 | **YAML** | YAML Ain't Markup Language | A human-friendly configuration file format. |
 
-**Source of truth.** Where this document and the code disagree, the code wins and this document is wrong — raise it. The infrastructure is `akwadona-cdk/lib/akwadona-cdk-stack.ts`; the CDK symbol for each resource is given so you can search for it.
+**Source of truth.** Where this document and the code disagree, the code wins and this document is wrong — raise it. The infrastructure is `akwadona-cdk/lib/akwadona-core-stack.ts / akwadona-api-stack.ts`; the CDK symbol for each resource is given so you can search for it.
 
 ---
 
@@ -181,7 +186,7 @@ Solution architects, engineers, security reviewers, auditors, and technical eval
 
 | # | Constraint | Consequence |
 |---|---|---|
-| C1 | Single CloudFormation stack; AWS hard limit of 500 resources per stack | Stack is at 496. Catch-all routes and shared managed policies are used to stay under; alarms were deferred for a year because of it. Split planned (AKW-ADR-11 ADR-013). |
+| C1 | CloudFormation hard limit of 500 resources per stack | **Resolved 2026-11-09 (ADR-013):** the single 496-resource stack was split into `AkwadonaCoreStack` (stateful), `AkwadonaApiStack` (Lambdas + routes) and `AkwadonaMonitoringStack` (alarms). Each has its own budget; the API stack (~300) is the fullest. Catch-all routes and the shared managed policy are kept as good practice. |
 | C2 | Lambda packaging zips one folder per function | Shared code is copied into each folder; `require('../_shared')` fails at runtime. |
 | C3 | PHI fields are encrypted at the application layer | DynamoDB cannot filter or sort on them; those operations run in memory after decryption. |
 | C4 | Cognito pre-token trigger has a hard 5-second cap | The pre-token Lambda is the only warmed function and must never Scan. |
@@ -263,7 +268,7 @@ A doctor opens `tiryaq.akwadona.com`. CloudFront serves the Angular app from S3.
 
 ### 3.3 Where the system is fragile (read before changing anything)
 
-1. **496 of 500 CloudFormation resources.** A new route, alarm, or Lambda can fail the deploy. Check the count after every `cdk synth` (AKW-OPS-08 §3).
+1. **Four stacks, four budgets (three since 2026-11-09, the fourth since 2026-11-20).** `AkwadonaApiStack` (441 resources) is full for practical purposes — it holds the 39 original Lambdas and their routes and should not grow. New modules go to `AkwadonaModulesStack` (203 resources after batch 4; 13 per module), which attaches its routes to the same HTTP API and JWT authorizer (ADR-017). Check the counts after `cdk synth` (AKW-OPS-08 §3). Cross-stack references are CloudFormation exports: a Core output imported by API cannot be removed until API stops using it.
 2. **Per-row data keys.** Listing N rows costs N KMS calls on a cold container. The DEK cache hides this for repeat reads; it does not make first reads free.
 3. **Copied shared code.** `_shared/crypto.js` lives in 17 folders, `_shared/throttle.js` in 40. Change one, copy to all, verify with a hash.
 4. **Ciphertext fields.** A DynamoDB filter on `name`, `dob`, `email`, `qid`, `phone`, `notes`, `education`, `licenseNumber` silently matches nothing.
@@ -274,7 +279,7 @@ A doctor opens `tiryaq.akwadona.com`. CloudFront serves the Angular app from S3.
 
 ### 4.1 Infrastructure map (every resource, with its CDK symbol)
 
-Everything below is defined in `akwadona-cdk/lib/akwadona-cdk-stack.ts` unless noted. The CDK symbol is the variable name in that file — search for it.
+Everything below is defined in one of three files under `akwadona-cdk/lib/` (ADR-013, 2026-11-09): **`akwadona-core-stack.ts`** (keys, buckets, trail, table, Cognito, pre-token Lambda, seed resources, CloudFront), **`akwadona-api-stack.ts`** (39 Lambdas, IAM, HTTP API, routes), **`akwadona-monitoring-stack.ts`** (SNS + alarms). `bin/akwadona-cdk.ts` wires them; deploy with `cdk deploy --all`. The CDK symbol is the variable name — search for it in the file named in each row.
 
 #### 4.1.1 Keys and audit (the foundation)
 
@@ -425,7 +430,9 @@ Why a custom login and not Cognito's Hosted UI: branding, six languages, RTL (ri
 hospital/
 ├── akwadona-cdk/
 │   ├── bin/akwadona-cdk.ts            stack wiring; edge stack commented out
-│   ├── lib/akwadona-cdk-stack.ts      THE infrastructure (1,500 lines)
+│   ├── lib/akwadona-core-stack.ts     stateful: keys, buckets, trail, table, Cognito, CloudFront (~950 lines)
+│   ├── lib/akwadona-api-stack.ts      stateless: Lambdas, IAM, HTTP API, routes (~700 lines)
+│   ├── lib/akwadona-monitoring-stack.ts  SNS topic + 5 alarms
 │   ├── lib/akwadona-edge-stack.ts     WAF (not deployed)
 │   └── lambda/
 │       ├── _shared/                   REFERENCE copies: crypto.js, throttle.js, tenant.js, tenant-guard.js, compliance.js, plan-defaults.js
@@ -496,7 +503,7 @@ No `innerHTML`, no `bypassSecurityTrust*`, no `eval` anywhere in `src/app` (chec
 
 | Environment | Exists? | Notes |
 |---|---|---|
-| Production | Yes — `AkwadonaCdkStack` in `483176634665` / `us-east-1` | The only deployed stack. Both tenants live here. |
+| Production | Yes — `AkwadonaCoreStack` + `AkwadonaApiStack` + `AkwadonaModulesStack` + `AkwadonaMonitoringStack` in `483176634665` / `us-east-1` | The only deployed environment. Both tenants live here. |
 | Development / staging | **No** | Destructive security tests and the cross-tenant probe should run against a second stack in a separate account. Deploying one is `cdk deploy` with `CDK_DEPLOY_ACCOUNT` set (AKW-OPS-08 §3); the two-phase alias deploy is not needed because no aliases are attached (`-c skipAliases=1`). Listed as a risk in AKW-RR-12. |
 | Local | `ng serve` against the production API | Use test accounts only (AKW-EH-10 §6). |
 
@@ -590,7 +597,7 @@ Analogy: each row is a locked box; the box's key is itself locked in a hospital-
 #### 6.1.2 Zero-knowledge — three independent layers
 
 1. **Identity policy:** the operator Lambda role carries `DENY kms:Decrypt|Encrypt|GenerateDataKey*|GenerateMac|VerifyMac|ReEncrypt*` on any key whose alias matches `alias/akwadona-tenant-*`. Explicit DENY beats any ALLOW anywhere.
-2. **Resource policy:** each tenant key's policy grants use only to principals matching `AkwadonaCdkStack-*ServiceRole*` and excludes `*Operator*`.
+2. **Resource policy:** each tenant key's policy grants use only to principals matching `AkwadonaApiStack-*ServiceRole*` / `AkwadonaCoreStack-*ServiceRole*` and excludes `*Operator*`.
 3. **Code:** `akwadona-operator-console/index.js` never imports `crypto.js`.
 
 Since 2026-10-29 a fourth guard protects the keys themselves: the operator may `ScheduleKeyDeletion` only on keys tagged `akwadona:tenantId` (so never the platform data/audit keys or anything hand-made), and is explicitly DENIED on the live tenants' tags (`T_2572fc71`, `T_a4b8aef9`). Add new tenant IDs to `PROTECTED_TENANT_IDS` after onboarding is confirmed.
@@ -630,7 +637,7 @@ Security note: plaintext DEKs in Lambda memory for ≤5 min is the same model th
 
 | Principal | Can | Cannot |
 |---|---|---|
-| Tenant Lambda role (`AkwadonaCdkStack-*ServiceRole*`) | Read/write (or read-only) the table; use the platform data key; use any tenant key the key policy admits | Touch keys of other AWS accounts; call Cognito admin APIs (except admin-panel / operator roles) |
+| Tenant Lambda role (`AkwadonaApiStack-*ServiceRole*`; pre-token in `AkwadonaCoreStack-*`) | Read/write (or read-only) the table; use the platform data key; use any tenant key the key policy admits | Touch keys of other AWS accounts; call Cognito admin APIs (except admin-panel / operator roles) |
 | Operator Lambda role | List tenants, usage, audit metadata; create/tag keys for new tenants; manage Cognito users | Decrypt / encrypt / MAC with any tenant key; schedule deletion of live tenants' keys |
 | Pre-token Lambda role | Read the table; `GenerateMac` on tenant HMAC keys | Decrypt anything |
 | Deploy user | Update the stack | Read patient data |
@@ -721,7 +728,7 @@ Per-tenant overrides live on the `TENANT` row (`limits.rps`, `limits.dailyQuota`
 
 | # | Decision | Why | Cost today | Plan |
 |---|---|---|---|---|
-| 1 | **One CloudFormation stack** | Simplest deploy; one `cdk deploy` | **496/500 resources.** Each new route/alarm/Lambda risks a failed deploy. Alarms were skipped for a year because of this. | Split into `AkwadonaCoreStack` (table, keys, Cognito), `AkwadonaApiStack` (Lambdas + routes), `AkwadonaMonitoringStack` (alarms, probes). Cross-stack refs via `cdk.Fn.importValue`. Highest-value refactor on the board. |
+| 1 | **Three CloudFormation stacks** (Core / API / Monitoring) — ADR-013, done 2026-11-09 | Escape the 500-resource ceiling; redeploy the stateless API without touching data | Three deploys (`cdk deploy --all` orders them); Core exports cannot be deleted while API imports them | Keep. Next: EventBridge probe schedule and WAF association go in Monitoring. |
 | 2 | **Per-row DEK** | Per-row rotation + fine-grained erasure | Listing N rows = N KMS calls cold. Sorted lists must load the whole tenant set. | Per-tenant DEK (one `GenerateDataKey` per tenant per container) with per-field IV. Needs a `_kms_v: 2` format and a backfill. Makes lists O(page). |
 | 3 | **Encrypt `name` and `dob`** | They are PHI | Cannot sort/filter server-side; done in memory after decrypt (2026-10-29). Fine to ~10k rows/tenant. | Either (a) per-tenant DEK above, or (b) a deterministic `nameSortKey` = HMAC of the lower-cased first 3 chars (leaks only bucket membership) for server-side ordering. |
 | 4 | **Pooled multi-tenancy, one table** | 100 hospitals ≠ 100 stacks; cheapest to run | Blast radius: a bug in a tenant filter is cross-tenant. Mitigated by the GSI key condition + 404 rule + probe. | Silo tier (own table + own Lambda set) is the premium offering; the code already resolves keys per tenant so it is mostly CDK. |
@@ -746,7 +753,7 @@ Per-tenant overrides live on the `TENANT` row (`limits.rps`, `limits.dailyQuota`
 2. Keep the handler spine (§8.2). `getTenant` → `throttle.precheck` → role gate if needed.
 3. Copy `crypto.js` / `throttle.js` / `plan-defaults.js` from `_shared/`, never `require('../_shared')`.
 4. In the CDK: `fn(...)` with `functionName: 'akwadona-<kebab>'`; add to `readOnlyFunctions` **or** `readWriteFunctions`; add routes with `route(...)` (each route = 1 resource — prefer a `{proxy+}` if the Lambda has >3 paths).
-5. `cdk synth` and check the resource count: `python -c "import json;print(len(json.load(open('cdk.out/AkwadonaCdkStack.template.json'))['Resources']))"` must be ≤ 500.
+5. `cdk synth` and check the resource count: `python -c "import json;print(len(json.load(open('cdk.out/AkwadonaApiStack.template.json'))['Resources']))"` must be ≤ 500 (check Core and Monitoring too).
 6. Add a line to `scripts/security-tests/safe/02-unauthenticated.js` `ROUTES` and, if it has tenant data, to `destructive/10-cross-tenant-crud.js`.
 
 **Add a field to PATIENT / DOCTOR**
@@ -799,7 +806,7 @@ Our pool holds every tenant's users together. The `tenantId` on the token tells 
 The pool ID is `us-east-1_YibFfEdDD` as of 2026-10-04. If the stack was torn down, look it up again with `aws cognito-idp list-user-pools --max-results 10`.
 
 #### 1.5 Where in our code
-- CDK (Cloud Development Kit) stack: `akwadona-cdk/lib/akwadona-cdk-stack.ts` — search for `new cognito.UserPool`. Note `mfa: cognito.Mfa.OPTIONAL` (was OFF until 2026-10-29) and `standardThreatProtectionMode: FULL_FUNCTION` (Advanced Security, billed per active user).
+- CDK (Cloud Development Kit) stack: `akwadona-cdk/lib/akwadona-core-stack.ts` — search for `new cognito.UserPool`. Note `mfa: cognito.Mfa.OPTIONAL` (was OFF until 2026-10-29) and `standardThreatProtectionMode: FULL_FUNCTION` (Advanced Security, billed per active user).
 - Pre-token Lambda (the receptionist that stamps the pass): `akwadona-cdk/lambda/akwadona-pretoken/index.js` — adds `tenantId`, `doctorId`, `roles` to the JWT.
 - Angular login page: `src/app/components/auth/login.component.ts` — calls Cognito directly from the browser.
 - Angular guards and interceptors: `src/app/services/auth.service.ts` + `src/app/interceptors/auth.interceptor.ts`.
@@ -839,10 +846,10 @@ Three jobs:
 Filter by alias prefix `akwadona-`.
 
 #### 2.5 Where in our code
-- CDK key creation: `akwadona-cdk/lib/akwadona-cdk-stack.ts` — search for `new kms.Key`.
+- CDK key creation: `akwadona-cdk/lib/akwadona-core-stack.ts` — search for `new kms.Key`.
 - Tenant key setup (two per hospital, created by the onboarding wizard): inside `akwadona-cdk/lambda/akwadona-operator-console/index.js` — search for `CreateKeyCommand`. The wizard tags each key `akwadona:tenantId` + `akwadona:purpose` (`data` | `hmac`) and writes both ARNs to the hospital's `TENANT#<slug>` row; `crypto.js` reads them from there at runtime.
 - Encrypt/decrypt helpers inlined into every Lambda that touches patient data: see `akwadona-cdk/lambda/akwadona-create-patient/index.js` for the canonical pattern.
-- The operator deny policy: `akwadona-cdk/lib/akwadona-cdk-stack.ts` — search for `addToPolicy.*Deny.*kms`.
+- The operator deny policy: `akwadona-cdk/lib/akwadona-api-stack.ts` — search for `addToPolicy.*Deny.*kms`.
 
 #### 2.6 Why KMS, not our own encryption
 Rolling your own key management is the fastest way to lose keys and lose data. KMS has FIPS 140-2 Level 3 HSMs, audit trails on every use, and 99.999% availability. The per-use cost is $0.03 per 10,000 operations — cheap for our volume.
@@ -870,7 +877,7 @@ Imagine the main warehouse of a bookshop is in London. If a reader in Doha wants
 Our distribution ID is `E1YOKWKHQNSPQW`; its raw domain is `d378t54x9p802t.cloudfront.net` (GoDaddy CNAMEs point here). `d6i7iwknkj0bg.cloudfront.net` was the Tiryaq-era distribution destroyed in the 2026-06-30 teardown — it was still in the CORS allow-list and Cognito callback URLs until the 2026-10-29 cleanup.
 
 #### 3.5 Where in our code
-- CDK distribution: `akwadona-cdk/lib/akwadona-cdk-stack.ts` — search for `new cloudfront.Distribution`.
+- CDK distribution: `akwadona-cdk/lib/akwadona-core-stack.ts` — search for `new cloudfront.Distribution`.
 - Angular build output pointed at CloudFront: `angular.json` + `src/environments/environment.prod.ts`.
 - Cache invalidation command (run after every frontend deploy): `scripts/deploy-frontend.ps1` — see also [`AKW-OPS-08-Operations-Runbook.md`](AKW-OPS-08-Operations-Runbook.md) §4.
 
@@ -900,7 +907,7 @@ Wildcard means: the asterisk `*` matches any single subdomain. So `*.akwadona.co
 CloudFront requires the certificate to be in `us-east-1` even if the rest of the stack is in another region.
 
 #### 4.5 Where in our code
-- CDK certificate lookup: `akwadona-cdk/lib/akwadona-cdk-stack.ts` — search for `acm.Certificate.fromCertificateArn`.
+- CDK certificate lookup: `akwadona-cdk/lib/akwadona-core-stack.ts` — search for `acm.Certificate.fromCertificateArn`.
 - The certificate was created once by hand via `aws acm request-certificate` — not via CDK — so that teardown of the stack does not destroy the certificate.
 
 #### 4.6 Why ACM, not Let's Encrypt or GoDaddy
@@ -910,7 +917,7 @@ Both work, but ACM is free, auto-renewing, and plugs directly into CloudFront wi
 
 ### 5. AWS WAF (Web Application Firewall) — the bouncer at the door
 
-> **Status: DISABLED as of 2026-10-29.** The edge stack that owns the WebACL is commented out in `akwadona-cdk/bin/akwadona-cdk.ts` ("temporarily disabled to stop charges") and `webAclId` is commented out on the distribution. The CloudFront distribution currently has **no WAF attached**. The section below describes what it does when re-enabled; the 2026-10-29 API Gateway stage throttle is the interim first-line defence. Re-enabling is a one-line change in `bin/akwadona-cdk.ts` + `lib/akwadona-cdk-stack.ts` and ~$10/month.
+> **Status: DISABLED as of 2026-10-29.** The edge stack that owns the WebACL is commented out in `akwadona-cdk/bin/akwadona-cdk.ts` ("temporarily disabled to stop charges") and `webAclId` is commented out on the distribution. The CloudFront distribution currently has **no WAF attached**. The section below describes what it does when re-enabled; the 2026-10-29 API Gateway stage throttle is the interim first-line defence. Re-enabling is a one-line change in `bin/akwadona-cdk.ts` + `lib/akwadona-api-stack.ts` and ~$10/month.
 
 #### 5.1 What it is
 **WAF** (Web Application Firewall) sits in front of our site and blocks known-bad traffic before it reaches us.
@@ -959,9 +966,9 @@ Explicit deny beats explicit allow in IAM. So even if someone accidentally adds 
 Filter by `akwadona-`.
 
 #### 6.5 Where in our code
-- CDK role definitions: `akwadona-cdk/lib/akwadona-cdk-stack.ts` — search for `new iam.Role` and `new iam.ManagedPolicy`.
-- The operator deny policy: `akwadona-cdk/lib/akwadona-cdk-stack.ts` — search for the comment `OPERATOR_DENY_KMS`.
-- Each Lambda's role is created inside its factory call — see §4 of [`AKW-EH-10-Engineering-Handbook.md`](AKW-EH-10-Engineering-Handbook.md)-style patterns, applied in `lib/akwadona-cdk-stack.ts`.
+- CDK role definitions: `akwadona-cdk/lib/akwadona-api-stack.ts` — search for `new iam.Role` and `new iam.ManagedPolicy`.
+- The operator deny policy: `akwadona-cdk/lib/akwadona-api-stack.ts` — search for the comment `OPERATOR_DENY_KMS`.
+- Each Lambda's role is created inside its factory call — see §4 of [`AKW-EH-10-Engineering-Handbook.md`](AKW-EH-10-Engineering-Handbook.md)-style patterns, applied in `lib/akwadona-api-stack.ts`.
 
 #### 6.6 Why IAM, not application-level checks
 IAM is enforced by AWS itself, before our code runs. If our code has a bug and tries to read another hospital's data, IAM blocks the API call and returns `AccessDenied`. Our bug does not become a data breach.
@@ -988,7 +995,7 @@ Think of a car dashboard. The speedometer and fuel gauge are metrics. The dashca
 - Alarms: `https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#alarmsV2:`
 
 #### 7.5 Where in our code
-- Alarm definitions: `akwadona-cdk/lib/akwadona-cdk-stack.ts` — search for `new cloudwatch.Alarm`.
+- Alarm definitions: `akwadona-cdk/lib/akwadona-monitoring-stack.ts` — search for `new cloudwatch.Alarm`.
 - Custom metric publishing: `akwadona-cdk/lambda/_shared/throttle.js` (copied into every Lambda folder) — `PutMetricData` to namespace `Akwadona/Throttle` on each 429.
 - Pre-written log queries: [`AKW-OPS-08-Operations-Runbook.md`](AKW-OPS-08-Operations-Runbook.md) §5.
 
@@ -1016,7 +1023,7 @@ Think of CCTV cameras pointed at every door of the office. If a safe is opened, 
 - Our trail (multi-region, log file validation on): `https://us-east-1.console.aws.amazon.com/cloudtrail/home?region=us-east-1#/trails`
 
 #### 8.5 Where in our code
-- CDK trail: `akwadona-cdk/lib/akwadona-cdk-stack.ts` — search for `new cloudtrail.Trail`.
+- CDK trail: `akwadona-cdk/lib/akwadona-core-stack.ts` — search for `new cloudtrail.Trail`.
 - Query example commands: [`AKW-OPS-08-Operations-Runbook.md`](AKW-OPS-08-Operations-Runbook.md) §6.
 
 #### 8.6 Why CloudTrail, not just application logs
@@ -1046,7 +1053,7 @@ Two main patterns right now:
 `https://us-east-1.console.aws.amazon.com/events/home?region=us-east-1#/rules`
 
 #### 9.5 Where in our code
-- CDK scheduled rules: `akwadona-cdk/lib/akwadona-cdk-stack.ts` — search for `new events.Rule`.
+- CDK scheduled rules: `akwadona-cdk/lib/akwadona-core-stack.ts` — search for `new events.Rule`.
 - Lambda targets: same file, search for `eventsTargets.LambdaFunction`.
 
 #### 9.6 Why EventBridge, not direct Lambda invocation
@@ -1127,10 +1134,10 @@ We don't write CloudFormation JSON by hand. We write TypeScript with the CDK (ne
 #### 12.4 Where in AWS Console
 `https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks`
 
-Our stack is named `AkwadonaCdkStack` (a second stack, `AkwadonaEdgeStack`, holds the WAF and is currently not deployed).
+Our stacks are `AkwadonaCoreStack`, `AkwadonaApiStack`, `AkwadonaModulesStack`, `AkwadonaMonitoringStack` (ADR-013, ADR-017). A fifth, `AkwadonaEdgeStack`, holds the WAF and is currently not deployed.
 
 #### 12.5 Where in our code
-- The compiled CloudFormation JSON lives in `akwadona-cdk/cdk.out/AkwadonaCdkStack.template.json` after each `cdk synth`.
+- The compiled CloudFormation JSON lives in `akwadona-cdk/cdk.out/<StackName>.template.json` (one per stack) after each `cdk synth`.
 - We never edit this file directly — it is overwritten by CDK on every build.
 
 #### 12.6 Why CloudFormation, not Terraform
@@ -1147,7 +1154,7 @@ Terraform works too. CloudFormation is already enabled on every AWS account at n
 If CloudFormation is the IKEA instruction sheet, CDK is the designer's CAD drawing. The designer draws the bookshelf once in CAD; the CAD software produces the IKEA instructions automatically. The CAD drawing is shorter, easier to read, and reusable — a chair and a bookshelf can share a "leg" component.
 
 #### 13.3 What Akwadona uses it for
-- One file (`akwadona-cdk/lib/akwadona-cdk-stack.ts`) defines the entire backend.
+- Three files under `akwadona-cdk/lib/` define the backend: core (stateful), api (Lambdas + routes), monitoring (alarms).
 - Reusable patterns live inside helper functions in that file (for example, `createLambda(name, path, env)` creates a Lambda with our standard runtime, memory, timeout, and IAM role in one line).
 - Versioned in Git — every change to infrastructure is a reviewable commit.
 
@@ -1155,7 +1162,7 @@ If CloudFormation is the IKEA instruction sheet, CDK is the designer's CAD drawi
 CDK itself does not have a console presence. It compiles to CloudFormation; look at the CloudFormation stack (§12.4) instead.
 
 #### 13.5 Where in our code
-- Stack definition: `akwadona-cdk/lib/akwadona-cdk-stack.ts`.
+- Stack definitions: `akwadona-cdk/lib/akwadona-core-stack.ts`, `akwadona-api-stack.ts`, `akwadona-monitoring-stack.ts`; wiring in `bin/akwadona-cdk.ts`.
 - Entry point: `akwadona-cdk/bin/akwadona-cdk.ts`.
 - Lambda source: `akwadona-cdk/lambda/<name>/index.js` — one folder per Lambda, each folder bundles its own `node_modules` and `_shared` helpers inlined (see `akwadona-code-standards` skill for the pattern).
 
@@ -1419,6 +1426,115 @@ Issue:         POST /bloodbank/requests/{requestId}/issue
 | `listAllPaymentsForPatientByID` | `GET /patients/{id}/payments/list` | Paginated list |
 | `getPaymentByID` | `GET /payments/{paymentID}` | One invoice |
 | `getAllInvoices` | `GET /invoices` | Admin: all invoices via `EntityType-index`; doctors: own via `doctorEmail-createdAt-index` |
+
+#### 4.13a Module-kit Lambdas (stack `AkwadonaModulesStack`, ADR-017)
+
+Both are thin definition files on top of `_shared/module-kit.js`, which supplies tenant-from-JWT, throttle, field whitelist, validation, workflow transitions, envelope encryption, 404 isolation, soft delete, audit rows and idempotency (AKW-FS-03 §17.7).
+
+##### `akwadona-outpatient`
+- **Purpose** — waiting list, referrals, follow-up visits, doctor leave.
+- **Routes** — `/outpatient/{proxy+}` (GET, POST, PATCH, DELETE); AKW-ICD-04 §3.16.
+- **What it does**
+  - Four record types: `WAITLIST`, `REFERRAL`, `FOLLOWUP`, `DOCTOR_LEAVE`.
+  - Doctors are scoped to rows that name them; Nurses and Reception see all.
+  - Only Admin / Developers approve or reject leave.
+  - `GET /outpatient/summary` returns the five counters on the screen.
+- **Side effects** — approved leave is read by `akwadona-appointments` to refuse bookings on those dates.
+
+##### `akwadona-notifications`
+- **Purpose** — staff inbox, announcements, appointment reminders.
+- **Routes** — `/notifications/{proxy+}`; AKW-ICD-04 §3.17.
+- **Trigger** — also invoked by EventBridge rule `akwadona-appointment-reminders` every 15 minutes (no retry).
+- **What it does**
+  - Inbox addressed to all / one role / one user (by e-mail HMAC) / one doctor; per-person read state.
+  - Reminder job: per hospital, claims due `scheduled` appointments with a conditional write, e-mails the patient through SES v2, logs the result, leaves a note for the doctor.
+  - SMS is a connector stub.
+- **Permissions beyond the table** — `ses:SendEmail` only with `ses:FromAddress = noreply@akwadona.com`. Timeout 120 s.
+
+##### `akwadona-inpatient`
+- **Purpose** — wards, beds, admissions, transfers, discharge.
+- **Routes** — `/inpatient/{proxy+}`; AKW-ICD-04 §3.18.
+- **What it does**
+  - Takes a bed with a conditional write (`status` must be `available`), so one bed never gets two patients.
+  - Keeps bed status, the transfer log and the patient card (`status`, `ward`, `bedNumber`) in step with the stay.
+  - A discharge with a follow-up date writes a `FOLLOWUP` row for the outpatient module.
+- **Side effects** — plain-attribute updates on `PATIENT#` rows (never on encrypted fields).
+
+##### `akwadona-nursing`
+- **Purpose** — vital signs, nursing notes, medication administration record, care plans, shift handovers.
+- **Routes** — `/nursing/{proxy+}`; AKW-ICD-04 §3.19.
+- **What it does**
+  - Fills patient, ward and bed from the open admission (reads `ADMISSION#`, `WARD#`).
+  - Vitals and notes are append-only; measurements are encrypted; a plain alert flag allows filtering.
+  - Handover acknowledgement requires a second nurse.
+
+##### `akwadona-emergency`
+- **Purpose** — emergency-room visits from arrival to outcome.
+- **Routes** — `/emergency/{proxy+}`; AKW-ICD-04 §3.20.
+- **What it does**
+  - Five-level triage; list sorted sickest first; waiting time and target breach computed at read time.
+  - Outcome "admitted" can be linked to a real `ADMISSION#` of the same patient.
+
+##### `akwadona-surgery`
+- **Purpose** — theatres, operation scheduling, safety checklist, operation note.
+- **Routes** — `/surgery/{proxy+}`; AKW-ICD-04 §3.21.
+- **What it does**
+  - Refuses a slot that overlaps another operation in the same theatre or of the same surgeon, or falls on the surgeon's approved leave (reads `DOCTOR_LEAVE`).
+  - Start needs consent + three sign-in confirmations; complete needs the note + count confirmation.
+
+##### `akwadona-laboratory`
+- **Purpose** — test catalogue, lab orders, sample tracking, results, second-person verification.
+- **Routes** — `/laboratory/{proxy+}`; AKW-ICD-04 §3.22.
+- **What it does** — copies catalogue ranges onto each order; works out the flag; refuses self-verification; on a verified critical result writes a `NOTIFICATION` row for the ordering doctor.
+- **Connector stub** — `labConnector` (analyser / reference lab).
+
+##### `akwadona-radiology`
+- **Purpose** — imaging catalogue, orders, booking, safety checks, report, sign-off, addenda.
+- **Routes** — `/radiology/{proxy+}`; AKW-ICD-04 §3.23.
+- **What it does** — issues accession numbers from an atomic counter; enforces pregnancy and contrast questions; removes clinical fields from what Reception receives; alerts the ordering doctor on a signed critical report.
+- **Connector stub** — `pacsConnector` (picture archive and viewer).
+
+##### `akwadona-billing`
+- **Purpose** — price list, invoices, payments, refunds, balances.
+- **Routes** — `/billing/{proxy+}`; AKW-ICD-04 §3.24.
+- **What it does** — prices invoices from the price list on the server; keeps payments and refunds as lines inside the invoice row (one atomic write); issues invoice and receipt numbers from atomic counters; refuses card-number-like references.
+- **Environment** — `BILLING_CURRENCY`, `BILLING_DUE_DAYS`, `BILLING_REFUND_ADMIN_LIMIT`.
+- **Connector stub** — `paymentGateway`.
+
+##### `akwadona-insurance`
+- **Purpose** — payers, policies, eligibility checks, pre-authorisations, claims.
+- **Routes** — `/insurance/{proxy+}`; AKW-ICD-04 §3.25.
+- **What it does** — answers eligibility from the policy dates; ties a claim to an issued invoice of the same patient (reads `BILL#`); tracks submissions, denials and payer payments.
+- **Connector stub** — `payerConnector` (eligibility, pre-authorisation, claim submission).
+
+##### `akwadona-inventory`
+- **Purpose** — general stock, suppliers, department requests, purchase orders, stock ledger.
+- **Routes** — `/inventory/{proxy+}`; AKW-ICD-04 §3.26.
+- **What it does** — every stock change is a guarded conditional write plus a ledger row; request fulfilment is all-or-nothing; purchase-order approval needs a second person.
+- **Connector stub** — `supplierConnector`.
+
+##### `akwadona-forms`
+- **Purpose** — versioned consent templates, forms prepared for patients, signing, refusal, withdrawal, tamper check.
+- **Routes** — `/forms/{proxy+}`; AKW-ICD-04 §3.27.
+- **What it does** — copies the wording onto each form; computes a SHA-256 fingerprint at signing and re-checks it on demand.
+
+##### `akwadona-hr`
+- **Purpose** — staff files, leave, roster, training and licence dates (no payroll data).
+- **Routes** — `/hr/{proxy+}`; AKW-ICD-04 §3.28.
+- **What it does** — refuses shifts for expired licences or leave days; refuses leave approval over planned shifts; mirrors a doctor's approved leave into `DOCTOR_LEAVE`.
+
+##### `akwadona-reports`
+- **Purpose** — management figures. 1,024 MB, 60 s.
+- **Routes** — `/reports/{proxy+}`; AKW-ICD-04 §3.29.
+- **What it does** — reads plain attributes only (no patient field is decrypted) and returns counts and sums.
+
+##### `akwadona-portal`
+- **Purpose** — patient portal: staff door (`/portal-admin`, staff authorizer, module kit) and patient door (`/portal`, **patient-pool** authorizer).
+- **Routes** — AKW-ICD-04 §3.30.
+- **Permissions beyond the table** — `cognito-idp:AdminCreateUser`, `AdminDisableUser`, `AdminEnableUser`, `AdminDeleteUser` on the patient pool only. Env `PATIENT_POOL_ID`.
+- **What it does** — filters every patient answer by the token's `custom:tenantId` / `custom:patientId`; releases results only when verified / signed (critical ones only after the doctor's acknowledgement).
+
+**Identity (ADR-019).** `AkwadonaCoreStack` owns a second Cognito pool `akwadona-patient-pool` and its app client `AkwadonaPatientPortal`; `AkwadonaModulesStack` adds the second HTTP API JWT authorizer `AkwadonaPatientAuthorizer` and the `/portal/{proxy+}` routes.
 
 #### 4.14 Surgeries
 
@@ -1715,7 +1831,7 @@ This is the spreadsheet-friendly answer for procurement teams.
 |---|---|
 | AWS account | `483176634665` |
 | Region | `us-east-1` |
-| CloudFormation stack | `AkwadonaCdkStack` |
+| CloudFormation stacks | `AkwadonaCoreStack`, `AkwadonaApiStack`, `AkwadonaModulesStack`, `AkwadonaMonitoringStack` (since 2026-11-20; `AkwadonaCdkStack` is the retired monolith) |
 | HTTP API | `ouohmmpi31` → `https://ouohmmpi31.execute-api.us-east-1.amazonaws.com` |
 | CloudFront distribution | `E1YOKWKHQNSPQW` → `d378t54x9p802t.cloudfront.net` |
 | Cognito user pool | `us-east-1_YibFfEdDD` (`akwadona-user-pool`) |

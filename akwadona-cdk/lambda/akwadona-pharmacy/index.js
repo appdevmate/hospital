@@ -50,34 +50,12 @@ function err(code, msg) { return res(code, { error: msg, message: msg }); }
 // Frontend attaches X-Client-Request-Id to every mutating call. Replays of the
 // same id return the cached response so offline-queue replays don't double-write.
 // 24h TTL via the table's `expiresAt` attribute.
-function getClientRequestId(event) {
-    const h = event.headers || {};
-    return h['x-client-request-id'] || h['X-Client-Request-Id'] || null;
-}
-async function checkIdempotency(cid) {
-    if (!cid) return null;
-    try {
-        const r = await db.send(new GetCommand({ TableName: TABLE_NAME, Key: { PK: `IDEMP#${cid}`, SK: 'PROFILE' } }));
-        if (r.Item && r.Item.response) return JSON.parse(r.Item.response);
-    } catch (_) {}
-    return null;
-}
-async function storeIdempotency(cid, response) {
-    if (!cid) return;
-    try {
-        await db.send(new PutCommand({
-            TableName: TABLE_NAME,
-            Item: {
-                PK: `IDEMP#${cid}`, SK: 'PROFILE', EntityType: 'IDEMPOTENCY',
-                clientRequestId: cid, response: JSON.stringify(response),
-                dataClass: 'SYSTEM',
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-                expiresAt: Math.floor(Date.now() / 1000) + 86400
-            }
-        }));
-    } catch (_) {}
-}
+// R-30 fix (2026-11-21): the replay memory is kept per hospital, checked against the caller's
+// hospital, and encrypted with the hospital key — see idempotency.js.
+const idem = require('./idempotency');
+function getClientRequestId(event) { return idem.requestKey(event); }
+async function checkIdempotency(cid) { return idem.check(cid); }
+async function storeIdempotency(cid, response) { return idem.store(cid, response); }
 
 function getClaims(event) {
     return event.requestContext?.authorizer?.jwt?.claims

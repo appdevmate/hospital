@@ -7,34 +7,12 @@ const dynamo = DynamoDBDocumentClient.from(client);
 const TABLE = 'Hospital';
 
 // ── Idempotency (Phase D) ────────────────────────────────────────────────────
-function getClientRequestId(event) {
-  const h = event.headers || {};
-  return h['x-client-request-id'] || h['X-Client-Request-Id'] || null;
-}
-async function checkIdempotency(cid) {
-  if (!cid) return null;
-  try {
-    const r = await dynamo.send(new GetCommand({ TableName: TABLE, Key: { PK: `IDEMP#${cid}`, SK: 'PROFILE' } }));
-    if (r.Item && r.Item.response) return JSON.parse(r.Item.response);
-  } catch (_) {}
-  return null;
-}
-async function storeIdempotency(cid, response) {
-  if (!cid) return;
-  try {
-    await dynamo.send(new PutCommand({
-      TableName: TABLE,
-      Item: {
-        PK: `IDEMP#${cid}`, SK: 'PROFILE', EntityType: 'IDEMPOTENCY',
-        clientRequestId: cid, response: JSON.stringify(response),
-        dataClass: 'SYSTEM',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        expiresAt: Math.floor(Date.now() / 1000) + 86400
-      }
-    }));
-  } catch (_) {}
-}
+// R-30 fix (2026-11-21): the replay memory is kept per hospital, checked against the caller's
+// hospital, and (reference data, no patient data) stored as is — see idempotency.js.
+const idem = require('./idempotency');
+function getClientRequestId(event) { return idem.requestKey(event); }
+async function checkIdempotency(cid) { return idem.check(cid); }
+async function storeIdempotency(cid, response) { return idem.store(cid, response, { plain: true }); }
 
 const chunk = (arr, size) => Array.from({ length: Math.ceil(arr.length / size) }, (_, i) => arr.slice(i * size, i * size + size));
 

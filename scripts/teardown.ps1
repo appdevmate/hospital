@@ -7,7 +7,7 @@
 #      leaving retained non-empty buckets.
 #   2. Deletes the Cognito user pool + any custom domain (retained by default).
 #   3. Disables DynamoDB deletion protection on `Hospital` and deletes it.
-#   4. Runs `npx cdk destroy AkwadonaCdkStack --force`.
+#   4. Runs `npx cdk destroy --all --force` (Monitoring -> Api -> Core).
 #   5. Post-destroy cleanup for anything CDK's RETAIN policy left behind:
 #      - Deletes leftover non-audit S3 buckets.
 #      - Schedules ALL Akwadona-related KMS keys for 7-day deletion — both
@@ -39,7 +39,8 @@ param(
 $ErrorActionPreference = 'Continue'
 
 # --- Configuration -----------------------------------------------------------
-$STACK_NAME     = 'AkwadonaCdkStack'
+# ADR-013 (2026-11-09): three stacks; destroyed in reverse dependency order by `cdk destroy --all`.
+$STACK_NAME     = 'all Akwadona stacks'
 $DDB_TABLE      = 'Hospital'
 $USER_POOL_NAME = 'akwadona-user-pool'
 $CDK_FOLDER     = "$PSScriptRoot\..\akwadona-cdk"
@@ -86,7 +87,7 @@ function Empty-Bucket {
 # --- Step 1: Empty non-audit akwadona-* S3 buckets ---------------------------
 Write-Host ""
 Write-Host "--- Step 1: Empty non-audit akwadona-* S3 buckets ---" -ForegroundColor Cyan
-$buckets = aws s3api list-buckets --query "Buckets[?starts_with(Name,'akwadona') || starts_with(Name,'akwadonacdkstack')].Name" --output json | ConvertFrom-Json
+$buckets = aws s3api list-buckets --query "Buckets[?starts_with(Name,'akwadona')].Name" --output json | ConvertFrom-Json
 foreach ($b in $buckets) {
     if ($b -like 'akwadona-audit*') {
         Write-Host "  SKIP $b (Object Lock — retained until ~2033)" -ForegroundColor Yellow
@@ -98,7 +99,7 @@ foreach ($b in $buckets) {
 # --- Step 2: Delete Cognito user pool + custom domain ------------------------
 Write-Host ""
 Write-Host "--- Step 2: Delete Cognito user pool + custom domain ---" -ForegroundColor Cyan
-$pools = aws cognito-idp list-user-pools --max-results 60 --query "UserPools[?Name=='$USER_POOL_NAME']" --output json | ConvertFrom-Json
+$pools = aws cognito-idp list-user-pools --max-results 60 --query "UserPools[?Name=='$USER_POOL_NAME' || Name=='akwadona-patient-pool']" --output json | ConvertFrom-Json
 foreach ($p in $pools) {
     # (a) A pool can carry TWO domains: the custom domain (auth.akwadona.com)
     #     AND the CDK-managed prefix domain (xxx.auth.us-east-1.amazoncognito.com).
@@ -147,13 +148,13 @@ Write-Host "--- Step 4: cdk destroy $STACK_NAME ---" -ForegroundColor Cyan
 Push-Location $CDK_FOLDER
 $env:CDK_DEPLOY_ACCOUNT = '483176634665'
 $env:CDK_DEPLOY_REGION  = 'us-east-1'
-npx cdk destroy $STACK_NAME --force
+npx cdk destroy --all --force
 Pop-Location
 
 # --- Step 5a: Delete leftover non-audit S3 buckets (CDK RETAIN policy) -------
 Write-Host ""
 Write-Host "--- Step 5a: Delete leftover non-audit S3 buckets ---" -ForegroundColor Cyan
-$leftover = aws s3api list-buckets --query "Buckets[?starts_with(Name,'akwadona') || starts_with(Name,'akwadonacdkstack')].Name" --output json | ConvertFrom-Json
+$leftover = aws s3api list-buckets --query "Buckets[?starts_with(Name,'akwadona')].Name" --output json | ConvertFrom-Json
 foreach ($b in $leftover) {
     if ($b -like 'akwadona-audit*') { continue }
     Empty-Bucket -Bucket $b
@@ -246,7 +247,7 @@ Write-Host "  Deleted $($other.Count) other akwadona-named log groups"
 # deploy MUST use a new bucket name or CFN fails with "already exists".
 Write-Host ""
 Write-Host "--- Step 6: Bump audit bucket suffix in CDK stack ---" -ForegroundColor Cyan
-$stackFile = "$CDK_FOLDER\lib\akwadona-cdk-stack.ts"
+$stackFile = "$CDK_FOLDER\lib\akwadona-core-stack.ts"
 $content = Get-Content -Raw -Path $stackFile
 if ($content -match 'akwadona-audit-v(\d+)-') {
     $cur  = [int]$Matches[1]

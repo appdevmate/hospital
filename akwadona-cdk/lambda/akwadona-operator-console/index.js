@@ -547,8 +547,8 @@ async function updateTenant(slug, body, operator) {
 // Cognito user is deleted. Errors are logged but never swallowed.
 //
 // Crucially the new tenant's KMS key policies whitelist
-// "AkwadonaCdkStack-*ServiceRole*" BUT explicitly exclude
-// "AkwadonaCdkStack-*Operator*". The operator can never decrypt the new
+// "AkwadonaApiStack-*ServiceRole*" / "AkwadonaCoreStack-*ServiceRole*" BUT explicitly exclude
+// "AkwadonaApiStack-*Operator*". The operator can never decrypt the new
 // tenant's data — same zero-knowledge guarantee as Tiryaq / Alshifaa,
 // without needing a CDK redeploy to grow the identity-policy DENY list.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -603,11 +603,23 @@ function buildKeyPolicy(account) {
                 ],
                 Resource: '*',
                 Condition: {
+                    // ADR-013 (2026-11-09): Lambda roles now live in AkwadonaApiStack
+                    // (CRUD + modules) and AkwadonaCoreStack (pre-token Lambda,
+                    // which needs GenerateMac). Legacy AkwadonaCdkStack kept for
+                    // any tenant key created before the split.
                     StringLike: {
-                        'aws:PrincipalArn': 'arn:aws:iam::' + account + ':role/AkwadonaCdkStack-*ServiceRole*'
+                        'aws:PrincipalArn': [
+                            'arn:aws:iam::' + account + ':role/AkwadonaApiStack-*ServiceRole*',
+                            'arn:aws:iam::' + account + ':role/AkwadonaModulesStack-*ServiceRole*',
+                            'arn:aws:iam::' + account + ':role/AkwadonaCoreStack-*ServiceRole*',
+                            'arn:aws:iam::' + account + ':role/AkwadonaCdkStack-*ServiceRole*'
+                        ]
                     },
                     StringNotLike: {
-                        'aws:PrincipalArn': 'arn:aws:iam::' + account + ':role/AkwadonaCdkStack-*Operator*'
+                        'aws:PrincipalArn': [
+                            'arn:aws:iam::' + account + ':role/AkwadonaApiStack-*Operator*',
+                            'arn:aws:iam::' + account + ':role/AkwadonaCdkStack-*Operator*'
+                        ]
                     }
                 }
             }

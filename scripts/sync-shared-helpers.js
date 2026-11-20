@@ -1,106 +1,56 @@
 /* eslint-disable no-console */
 /**
- * Sync the master copies of _shared/*.js into each Lambda folder.
+ * Sync the master copies in akwadona-cdk/lambda/_shared/ into each Lambda folder.
  *
  * Why we copy instead of `require('../_shared/crypto')`:
  *   CDK packages each Lambda from its own folder with `Code.fromAsset`.
- *   `../_shared/` is NOT included in that asset, so requiring across folder
- *   boundaries fails at runtime. Copying gives every Lambda a self-contained
- *   sibling file that ships with its asset.
+ *   `../_shared/` is NOT inside that package, so a require across folders
+ *   fails at run time. A copy gives every Lambda its own sibling file.
  *
- * What gets synced:
- *   _shared/crypto.js        -> every Lambda that handles PHI fields
- *   _shared/throttle.js      -> every Lambda exposed to the public API
- *   _shared/plan-defaults.js -> every Lambda that reads tenant plan limits
- *   _shared/tenant-guard.js  -> big domain Lambdas that do by-id reads/writes
+ * How targets are found (no hand-kept lists):
+ *   A helper is copied into every Lambda folder that ALREADY has a file of
+ *   the same name. To give a Lambda a helper for the first time, copy the
+ *   file in once by hand (or create an empty file with that name) and this
+ *   script keeps it up to date from then on.
  *
  * Run BEFORE every `cdk deploy`:
- *   node scripts/sync-shared-helpers.js
- *
- * Idempotent: copies are byte-identical to the master, so re-runs are no-ops
- * unless the master changed.
+ *   node scripts/sync-shared-helpers.js            copy
+ *   node scripts/sync-shared-helpers.js --check    report drift, change nothing (exit 1 if any)
  */
-
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
 
-const LAMBDA_ROOT = path.resolve(__dirname, '..', 'tiryaq-cdk', 'lambda');
-const SHARED_DIR  = path.join(LAMBDA_ROOT, '_shared');
+const LAMBDA_ROOT = path.resolve(__dirname, '..', 'akwadona-cdk', 'lambda');
+const SHARED_DIR = path.join(LAMBDA_ROOT, '_shared');
+const SKIP_FOLDERS = new Set(['_shared', 'lib', 'node_modules']);
+const CHECK_ONLY = process.argv.includes('--check');
 
-// PHI envelope encryption + decryption (Step 3).
-const CRYPTO_TARGETS = [
-    'createPatient', 'updatePatient', 'getPatientByID', 'getAllPatients',
-    'getPatientsDataByFilters', 'deletePatient',
-    'createDoctor', 'updateDoctor', 'getDoctorByID', 'getDoctorByEmail',
-    'getAllDoctors', 'deleteDoctor',
-    'tiryaq-appointments', 'tiryaq-examinations',
-    // Step 76 / fix: admin-panel calls computeHmac() to refresh emailHash when
-    // an admin changes a user's email. Pre-Phase-1 it parsed TENANT_HMAC_KEYS
-    // env var inline; for wizard-created tenants the key ARN lives in the
-    // TENANT DDB row, so admin-panel must use the shared crypto.js with
-    // its DDB fallback.
-    'tiryaq-admin-panel'
-];
+const helpers = fs.readdirSync(SHARED_DIR).filter(f => f.endsWith('.js'));
+const folders = fs.readdirSync(LAMBDA_ROOT, { withFileTypes: true })
+    .filter(d => d.isDirectory() && !SKIP_FOLDERS.has(d.name))
+    .map(d => d.name);
 
-// Throttle + plan defaults (Step 2g) — auto-discovered: every Lambda folder
-// that has a throttle.js (40+ Lambdas). Hand-maintained list was missing
-// folders and let stale broken copies linger.
-const THROTTLE_TARGETS = fs.readdirSync(LAMBDA_ROOT)
-    .filter(name => name !== '_shared' && name !== 'lib')
-    .filter(name => {
-        const p = path.join(LAMBDA_ROOT, name, 'throttle.js');
-        return fs.existsSync(p);
-    });
-
-// Per-row tenant enforcement (Step 2d-4). Big domain Lambdas that read
-// or mutate rows by id - the highest-risk leak surface.
-const TENANT_GUARD_TARGETS = [
-    'tiryaq-bloodbank',
-    'tiryaq-pharmacy',
-    'tiryaq-examinations',
-    'tiryaq-calendar',
-    'tiryaq-scribe',
-    'tiryaq-document-manager'
-];
-
-const HELPERS = [
-    { master: 'crypto.js',        target: 'crypto.js',        lambdas: CRYPTO_TARGETS },
-    { master: 'throttle.js',      target: 'throttle.js',      lambdas: THROTTLE_TARGETS },
-    { master: 'plan-defaults.js', target: 'plan-defaults.js', lambdas: THROTTLE_TARGETS },
-    { master: 'tenant-guard.js',  target: 'tenant-guard.js',  lambdas: TENANT_GUARD_TARGETS }
-];
-
-function syncHelperToLambda(masterName, outName, lambdaFolder) {
-    const targetDir = path.join(LAMBDA_ROOT, lambdaFolder);
-    if (!fs.existsSync(targetDir)) {
-        console.warn(`  SKIP ${lambdaFolder}/${outName} - folder not found`);
-        return;
+let copied = 0, same = 0, drift = 0;
+for (const helper of helpers) {
+    const master = fs.readFileSync(path.join(SHARED_DIR, helper));
+    let targets = 0;
+    for (const folder of folders) {
+        const dest = path.join(LAMBDA_ROOT, folder, helper);
+        if (!fs.existsSync(dest)) continue;
+        targets++;
+        if (fs.readFileSync(dest).equals(master)) { same++; continue; }
+        if (CHECK_ONLY) { drift++; console.log(`  DRIFT  ${folder}/${helper}`); continue; }
+        fs.writeFileSync(dest, master);
+        copied++;
+        console.log(`  synced ${folder}/${helper}`);
     }
-    const src = path.join(SHARED_DIR, masterName);
-    const dst = path.join(targetDir, outName);
-    if (!fs.existsSync(src)) {
-        console.warn(`  SKIP ${masterName} - master not found at ${src}`);
-        return;
-    }
-    const srcBuf = fs.readFileSync(src);
-    const dstBuf = fs.existsSync(dst) ? fs.readFileSync(dst) : null;
-    if (dstBuf && srcBuf.equals(dstBuf)) {
-        console.log(`  unchanged  ${lambdaFolder}/${outName}`);
-        return;
-    }
-    fs.writeFileSync(dst, srcBuf);
-    console.log(`  ${dstBuf ? 'updated  ' : 'created  '}${lambdaFolder}/${outName}`);
+    console.log(`${helper.padEnd(18)} ${targets} target folder(s)`);
 }
 
-console.log(`Syncing shared helpers from ${SHARED_DIR}`);
-console.log('-'.repeat(60));
-for (const helper of HELPERS) {
-    console.log(`\n[ ${helper.master} -> ${helper.lambdas.length} Lambdas ]`);
-    for (const folder of helper.lambdas) {
-        syncHelperToLambda(helper.master, helper.target, folder);
-    }
+if (CHECK_ONLY) {
+    console.log(`\n${same} up to date, ${drift} drifted`);
+    process.exit(drift ? 1 : 0);
 }
-console.log('-'.repeat(60));
-console.log('Done. Now run: cd tiryaq-cdk && npx cdk deploy --require-approval never');
+console.log(`\n${copied} file(s) updated, ${same} already up to date`);

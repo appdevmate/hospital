@@ -80,37 +80,12 @@ function getCaller(event) {
 // Frontend sends X-Client-Request-Id on every mutating call. If we've seen the
 // id, return the cached response so offline-queue replays never double-write.
 // TTL 24h via the table's `expiresAt` attribute.
-function getClientRequestId(event) {
-    const h = event.headers || {};
-    return h['x-client-request-id'] || h['X-Client-Request-Id'] || null;
-}
-async function checkIdempotency(cid) {
-    if (!cid) return null;
-    try {
-        const r = await db.send(new GetCommand({ TableName: TABLE_NAME, Key: { PK: `IDEMP#${cid}`, SK: 'PROFILE' } }));
-        if (r.Item && r.Item.response) return JSON.parse(r.Item.response);
-    } catch (_) {}
-    return null;
-}
-async function storeIdempotency(cid, response) {
-    if (!cid) return;
-    try {
-        await db.send(new PutCommand({
-            TableName: TABLE_NAME,
-            Item: {
-                PK:              `IDEMP#${cid}`,
-                SK:              'PROFILE',
-                EntityType:      'IDEMPOTENCY',
-                clientRequestId: cid,
-                response:        JSON.stringify(response),
-                dataClass:       'SYSTEM',
-                createdAt:       new Date().toISOString(),
-                updatedAt:       new Date().toISOString(),
-                expiresAt:       Math.floor(Date.now() / 1000) + 86400
-            }
-        }));
-    } catch (_) {}
-}
+// R-30 fix (2026-11-21): the replay memory is kept per hospital, checked against the caller's
+// hospital, and encrypted with the hospital key — see idempotency.js.
+const idem = require('./idempotency');
+function getClientRequestId(event) { return idem.requestKey(event); }
+async function checkIdempotency(cid) { return idem.check(cid); }
+async function storeIdempotency(cid, response) { return idem.store(cid, response); }
 
 // ── Audit Trail ──────────────────────────────────────────────────────────────
 async function writeAudit(action, entityType, entityId, actorEmail, actorName, before, after, ipAddress) {
@@ -362,15 +337,20 @@ exports.handler = async (event) => {
         try {
             // Step C.3 — link rows keyed by doctor UUID. doctorEmail not stored.
             if (exam.doctorId) {
+                // 2026-11-20 fix — ids may arrive as full PKs ("DOCTOR#<uuid>",
+                // "PATIENT#<uuid>"); the link row is keyed by the BARE uuids so
+                // it matches the JWT `doctorId` claim used by getAllPatients.
+                const linkDoctorId  = String(exam.doctorId).replace(/^DOCTOR#/, '');
+                const linkPatientId = String(exam.patientId).replace(/^PATIENT#/, '');
                 await db.send(new PutCommand({
                     TableName: TABLE_NAME,
                     Item: {
-                        PK:          `DOCTOR#${exam.doctorId}`,
-                        SK:          `PATIENT#${exam.patientId}`,
+                        PK:          `DOCTOR#${linkDoctorId}`,
+                        SK:          `PATIENT#${linkPatientId}`,
                         EntityType:  'DOCTOR_PATIENT',
                         tenantId, // Step 2d-4
-                        doctorId:    exam.doctorId,
-                        patientId:   exam.patientId,
+                        doctorId:    linkDoctorId,
+                        patientId:   linkPatientId,
                         patientName: exam.patientName,
                         assignedAt:  now
                     },

@@ -1,6 +1,6 @@
 ---
 name: akwadona-deploy-safety
-description: Trigger before any deployment, release, infra change, or when the user says "deploy", "push to prod", "cdk deploy", "rollback", "ship it", "release", or "update the frontend". Prevents the recurring Akwadona deploy failures — stale deploy script IDs, two-phase alias race after teardown, KMS missing on S3 sync, stale Angular cache, CFN resource ceiling, cross-tenant probe before green-light, bucket name verification, invalidation path mistakes.
+description: Trigger before any deployment, release, infra change, or when the user says "deploy", "push to prod", "cdk deploy --all", "rollback", "ship it", "release", or "update the frontend". Prevents the recurring Akwadona deploy failures — stale deploy script IDs, two-phase alias race after teardown, KMS missing on S3 sync, stale Angular cache, CFN resource ceiling, cross-tenant probe before green-light, bucket name verification, invalidation path mistakes.
 ---
 
 # Akwadona Deploy Safety
@@ -10,7 +10,7 @@ Deploys fail for the same five reasons on repeat. This skill makes you walk the 
 ## 1. Pre-flight checklist (walk through every item, do not skip)
 
 ### 1.1 Identify what is being deployed
-- Backend only (`cdk deploy`)?
+- Backend only (`cdk deploy --all`)?
 - Frontend only (`ng build` + S3 sync + CloudFront invalidate)?
 - Both?
 - Full stack rebuild from scratch (post-teardown)?
@@ -43,7 +43,7 @@ If any live value differs, STOP and update the deploy script before running.
 
 | Operation | Required profile | Why |
 |---|---|---|
-| `cdk deploy` | A user with `sts:AssumeRole` on CDK bootstrap roles (`cdk-hnb659fds-*`). Default: `tiryaq-cdk` profile. | CDK uses bootstrap roles for all CFN work. Avoids granting the deploy user direct AdministratorAccess. |
+| `cdk deploy --all` | A user with `sts:AssumeRole` on CDK bootstrap roles (`cdk-hnb659fds-*`). Default: `tiryaq-cdk` profile. | CDK uses bootstrap roles for all CFN work. Avoids granting the deploy user direct AdministratorAccess. |
 | `aws s3 sync` to frontend bucket | A user with S3 PutObject + DeleteObject on the frontend bucket, **AND** `kms:Encrypt` + `kms:GenerateDataKey` on `alias/tiryaq/data` (or current data CMK). | Frontend bucket is KMS-encrypted. S3 PUT silently uploads 0 bytes without KMS perm. |
 | `aws cloudfront create-invalidation` | `cloudfront:CreateInvalidation` on the specific distribution. | Scoped by ARN. |
 | `aws lambda update-function-code` | `lambda:UpdateFunctionCode` on each function ARN. | Scoped by ARN. |
@@ -97,7 +97,7 @@ After `scripts/teardown.ps1`, GoDaddy's cached CNAMEs still point at the destroy
 ### Phase 1 — deploy WITHOUT aliases
 ```powershell
 cd akwadona-cdk
-npx cdk deploy AkwadonaCdkStack -c skipAliases=1 --require-approval never --profile tiryaq-cdk
+npx cdk deploy --all AkwadonaCdkStack -c skipAliases=1 --require-approval never --profile tiryaq-cdk
 ```
 
 ### Phase 2 — repoint DNS
@@ -105,7 +105,7 @@ Update Route 53 / GoDaddy CNAMEs for `akwadona.com` + `www.akwadona.com` + `*.ak
 
 ### Phase 3 — deploy WITH aliases
 ```powershell
-npx cdk deploy AkwadonaCdkStack --require-approval never --profile tiryaq-cdk
+npx cdk deploy --all AkwadonaCdkStack --require-approval never --profile tiryaq-cdk
 ```
 
 `scripts/recover.ps1` automates all three. Prefer it to running phases by hand.

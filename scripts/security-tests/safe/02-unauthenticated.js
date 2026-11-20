@@ -31,7 +31,24 @@ const ROUTES = [
     ['GET',    '/audit'], ['GET', '/appointments'], ['POST', '/appointments'],
     ['GET',    '/calendars'], ['POST', '/calendars'],
     ['GET',    '/bloodbank/donors'], ['POST', '/bloodbank/requests'], ['POST', '/bloodbank/requests/x/issue'],
-    ['POST',   '/scribe/sessions'], ['POST', '/scribe/sessions/x/soap']
+    ['POST',   '/scribe/sessions'], ['POST', '/scribe/sessions/x/soap'],
+    // module-kit modules (ADR-017)
+    ['GET',    '/outpatient/summary'], ['GET', '/outpatient/referrals'], ['POST', '/outpatient/referrals'], ['PATCH', '/outpatient/referrals/x'], ['DELETE', '/outpatient/waiting-list/x'], ['POST', '/outpatient/doctor-leave/x/approve'],
+    ['GET',    '/notifications/inbox'], ['POST', '/notifications/send'], ['PATCH', '/notifications/settings'], ['GET', '/notifications/reminders'],
+    ['GET',    '/inpatient/summary'], ['GET', '/inpatient/beds'], ['POST', '/inpatient/admissions'], ['POST', '/inpatient/admissions/x/discharge'], ['POST', '/inpatient/beds/x/release'],
+    ['GET',    '/nursing/vitals'], ['POST', '/nursing/vitals'], ['POST', '/nursing/mar/x/give'], ['POST', '/nursing/handovers/x/acknowledge'],
+    ['GET',    '/emergency/visits'], ['POST', '/emergency/visits'], ['POST', '/emergency/visits/x/triage'], ['POST', '/emergency/visits/x/dispose'],
+    ['GET',    '/surgery/cases'], ['POST', '/surgery/cases'], ['POST', '/surgery/cases/x/start'], ['POST', '/surgery/cases/x/complete'], ['DELETE', '/surgery/theatres/x'],
+    ['GET',    '/laboratory/orders'], ['POST', '/laboratory/orders'], ['POST', '/laboratory/orders/x/result'], ['POST', '/laboratory/orders/x/verify'],
+    ['GET',    '/radiology/orders'], ['POST', '/radiology/orders'], ['POST', '/radiology/orders/x/sign'], ['POST', '/radiology/orders/x/addendum'],
+    ['GET',    '/billing/invoices'], ['POST', '/billing/invoices'], ['POST', '/billing/invoices/x/pay'], ['POST', '/billing/invoices/x/refund'], ['GET', '/billing/payments'], ['GET', '/billing/balances'], ['PATCH', '/billing/price-list/x'],
+    ['GET',    '/insurance/policies'], ['POST', '/insurance/claims'], ['POST', '/insurance/claims/x/record-payment'], ['POST', '/insurance/eligibility'],
+    ['GET',    '/inventory/items'], ['POST', '/inventory/items/x/issue'], ['POST', '/inventory/items/x/adjust'], ['POST', '/inventory/purchase-orders/x/approve'], ['GET', '/inventory/movements'],
+    ['GET',    '/forms/signed'], ['POST', '/forms/signed/x/sign'], ['GET', '/forms/check/x'], ['POST', '/forms/templates/x/publish'],
+    ['GET',    '/hr/staff'], ['POST', '/hr/staff'], ['POST', '/hr/leave/x/approve'], ['GET', '/hr/shifts'],
+    ['GET',    '/reports/activity'], ['GET', '/reports/financial'], ['GET', '/reports/workforce'],
+    ['GET',    '/portal-admin/accounts'], ['POST', '/portal-admin/accounts'], ['POST', '/portal-admin/accounts/x/disable'],
+    ['GET',    '/portal/me'], ['GET', '/portal/lab-results'], ['GET', '/portal/invoices'], ['POST', '/portal/appointment-requests'], ['POST', '/portal/forms/x/sign']
 ];
 
 module.exports = async function run(ctx) {

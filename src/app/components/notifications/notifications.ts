@@ -8,11 +8,12 @@ import { TabsModule } from 'primeng/tabs';
 import { NotificationsService, Notification } from '@/services/notifications.service';
 import { AuthService } from '@/services/auth.service';
 import { TranslatePipe } from '@ngx-translate/core';
+import { InboxPanelComponent } from './inbox-panel';
 
 @Component({
     selector: 'app-notifications',
     standalone: true,
-    imports: [CommonModule, RouterModule, ButtonModule, TagModule, CardModule, TabsModule, TranslatePipe],
+    imports: [CommonModule, RouterModule, ButtonModule, TagModule, CardModule, TabsModule, TranslatePipe, InboxPanelComponent],
     template: `
         <div class="notifications-page" style="padding: 1.5rem;">
             <!-- Header -->
@@ -23,6 +24,9 @@ import { TranslatePipe } from '@ngx-translate/core';
                     <p-tag [value]="notifications.length + ' active'" severity="danger" />
                 }
             </div>
+
+            <!-- Server inbox: announcements + system notes (AKW-FS-03 §14a) -->
+            <app-inbox-panel />
 
             <!-- Loading -->
             @if (loading) {

@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-ICD-04 |
 | **Document type** | Interface Control Document (ICD) — REST API contract |
-| **Version** | 1.1 |
+| **Version** | 1.6 |
 | **Status** | Approved |
 | **Classification** | Confidential — Internal; shareable with integration partners under NDA |
 | **Owner** | Lead Engineer |
@@ -19,6 +19,11 @@
 | **Version** | **Date** | **Author** | **Change** |
 | 1.0 | 2026-10-30 | Platform team | Consolidated into the enterprise document set; identifiers and control statements verified against the 2026-10-29 code |
 | 1.1 | 2026-10-31 | Platform team | Added "This document answers" and "Abbreviations used in this document" blocks after document control |
+| 1.2 | 2026-11-09 | Platform team | ADR-013 stack split (Core / API / Monitoring); new post-rebuild identifiers; DNS corrected to Route 53 |
+| 1.3 | 2026-11-20 | Platform team | Batch 1 (ADR-017): §3.16 Outpatient, §3.17 Notifications, §4 module-kit payload conventions |
+| 1.4 | 2026-11-20 | Platform team | Batch 2: §3.18 Inpatient, §3.19 Nursing, §3.20 Emergency, §3.21 Surgery |
+| 1.5 | 2026-11-20 | Platform team | Batch 3: §3.22 Laboratory, §3.23 Radiology, §3.24 Billing, §3.25 Insurance, §3.26 Inventory; §4 concurrency and replay conventions |
+| 1.6 | 2026-11-21 | Platform team | Batch 4: §3.27 Forms, §3.28 Staff (HR), §3.29 Reports, §3.30 Patient portal (patient authorizer) |
 
 ## This document answers
 
@@ -259,6 +264,286 @@ Details in [`AKW-FS-03-Functional-Specification.md`](AKW-FS-03-Functional-Specif
 
 Details in [`AKW-FS-03-Functional-Specification.md`](AKW-FS-03-Functional-Specification.md).
 
+### 3.16 Outpatient (→ `akwadona-outpatient`, stack `AkwadonaModulesStack`)
+One API Gateway route, `/outpatient/{proxy+}` (GET, POST, PATCH, DELETE); the module kit routes inside the Lambda. `CLINICAL` = Doctors, Nurses, Reception (+ Admin, Developers). Doctors see only rows that name them.
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/outpatient/summary` | CLINICAL |
+| GET / POST | `/outpatient/waiting-list` | CLINICAL / Doctors, Nurses, Reception |
+| GET / PATCH / DELETE | `/outpatient/waiting-list/{id}` | CLINICAL / write roles / admin, developer |
+| POST | `/outpatient/waiting-list/{id}/offer` · `/book` · `/cancel` | Doctors, Nurses, Reception |
+| GET / POST | `/outpatient/referrals` | CLINICAL / Doctors |
+| GET / PATCH / DELETE | `/outpatient/referrals/{id}` | CLINICAL / Doctors / admin, developer |
+| POST | `/outpatient/referrals/{id}/send` · `/accept` · `/decline` · `/complete` · `/cancel` | Doctors |
+| GET / POST | `/outpatient/follow-ups` | CLINICAL / Doctors, Nurses, Reception |
+| GET / PATCH / DELETE | `/outpatient/follow-ups/{id}` | CLINICAL / write roles / admin, developer |
+| POST | `/outpatient/follow-ups/{id}/schedule` · `/complete` · `/missed` · `/cancel` | Doctors, Nurses, Reception |
+| GET / POST | `/outpatient/doctor-leave` | CLINICAL / Doctors (own) |
+| GET / PATCH / DELETE | `/outpatient/doctor-leave/{id}` | CLINICAL / Doctors (own) / admin, developer |
+| POST | `/outpatient/doctor-leave/{id}/approve` · `/reject` | admin, developer only |
+| POST | `/outpatient/doctor-leave/{id}/cancel` | Doctors (own), admin, developer |
+
+List filters (query string): waiting-list `status, priority, doctorId, patientId, department`; referrals `status, urgency, referralType, patientId, fromDoctorId, toDoctorId, toDepartment`; follow-ups `status, patientId, doctorId`; doctor-leave `status, doctorId, leaveType`.
+
+Details in [`AKW-FS-03-Functional-Specification.md`](AKW-FS-03-Functional-Specification.md) §6a.
+
+### 3.17 Notifications (→ `akwadona-notifications`, stack `AkwadonaModulesStack`)
+One route, `/notifications/{proxy+}`.
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/notifications/inbox` (`?unread=true`) | any tenant user |
+| GET | `/notifications/unread-count` | any tenant user |
+| POST | `/notifications/inbox/{id}/read` | any tenant user (own read state) |
+| POST | `/notifications/read-all` | any tenant user |
+| POST | `/notifications/send` | admin, developer |
+| GET / PATCH | `/notifications/settings` | admin, developer |
+| GET | `/notifications/reminders` (`?status=&channel=&appointmentId=&patientId=`) | admin, developer |
+
+Details in [`AKW-FS-03-Functional-Specification.md`](AKW-FS-03-Functional-Specification.md) §14a.
+
+### 3.18 Inpatient (→ `akwadona-inpatient`)
+One route, `/inpatient/{proxy+}`. `CLINICAL` = Doctors, Nurses, Reception (+ Admin, Developers); `WARD` = Doctors, Nurses.
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/inpatient/summary` | CLINICAL |
+| GET / POST | `/inpatient/wards` | CLINICAL / admin, developer |
+| GET / PATCH / DELETE | `/inpatient/wards/{id}` | CLINICAL / admin, developer |
+| GET / POST | `/inpatient/beds` (`?status=&wardId=&bedType=`) | CLINICAL / admin, developer |
+| GET / PATCH / DELETE | `/inpatient/beds/{id}` | CLINICAL / admin, developer |
+| POST | `/inpatient/beds/{id}/mark-clean` · `/maintenance` · `/back-in-service` | WARD |
+| POST | `/inpatient/beds/{id}/release` | admin, developer |
+| GET / POST | `/inpatient/admissions` (`?status=&wardId=&bedId=&patientId=&admittingDoctorId=&admissionType=&from=&to=`) | CLINICAL |
+| GET / PATCH | `/inpatient/admissions/{id}` | CLINICAL |
+| POST | `/inpatient/admissions/{id}/transfer` `{ toBedId, reason? }` | WARD |
+| POST | `/inpatient/admissions/{id}/discharge` `{ dischargeType, dischargeSummary, dischargeInstructions?, followUpDate? }` | Doctors |
+| POST | `/inpatient/admissions/{id}/cancel` `{ reason }` | WARD |
+| GET | `/inpatient/transfers` (`?admissionId=&patientId=`) | CLINICAL |
+
+Details in AKW-FS-03 §6b.
+
+### 3.19 Nursing (→ `akwadona-nursing`)
+One route, `/nursing/{proxy+}`. All entities accept `?patientId=&admissionId=&wardId=`.
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/nursing/summary` | WARD |
+| GET / POST | `/nursing/vitals` (`?alert=true`) | WARD |
+| GET / POST | `/nursing/notes` (`?noteType=&shift=`) | WARD / Nurses |
+| GET / POST | `/nursing/mar` (`?status=`) | WARD |
+| PATCH | `/nursing/mar/{id}` | WARD (only while `scheduled`) |
+| POST | `/nursing/mar/{id}/give` · `/hold` `{ reason }` · `/refuse` `{ reason }` · `/missed` | WARD |
+| GET / POST | `/nursing/care-plans` (`?status=`) | WARD |
+| PATCH | `/nursing/care-plans/{id}` | WARD (only while `active`) |
+| POST | `/nursing/care-plans/{id}/resolve` `{ outcome? }` · `/discontinue` `{ reason }` | WARD |
+| GET / POST | `/nursing/handovers` (`?status=&wardId=`) | WARD / Nurses |
+| PATCH | `/nursing/handovers/{id}` | Nurses (only while `draft`) |
+| POST | `/nursing/handovers/{id}/submit` | the author |
+| POST | `/nursing/handovers/{id}/acknowledge` | a nurse who is not the author |
+
+`PATCH` on `/nursing/vitals/{id}` and `/nursing/notes/{id}` always answers 409 (append-only). Details in AKW-FS-03 §6c.
+
+### 3.20 Emergency (→ `akwadona-emergency`)
+One route, `/emergency/{proxy+}`.
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/emergency/summary` | CLINICAL |
+| GET / POST | `/emergency/visits` (`?status=&triageLevel=&patientId=&doctorId=&arrivalMode=&from=&to=`) | CLINICAL |
+| GET / PATCH | `/emergency/visits/{id}` | CLINICAL |
+| POST | `/emergency/visits/{id}/triage` `{ triageLevel 1–5, triageNotes?, temperatureC?, pulse?, respiratoryRate?, systolic?, diastolic?, spo2?, painScore? }` | WARD |
+| POST | `/emergency/visits/{id}/assign` `{ doctorId?, doctorName?, bay? }` | WARD |
+| POST | `/emergency/visits/{id}/observe` · `/resume` | WARD |
+| POST | `/emergency/visits/{id}/dispose` `{ disposition, dispositionNotes, admissionId? }` | Doctors |
+| POST | `/emergency/visits/{id}/left` `{ dispositionNotes? }` | CLINICAL |
+
+Open visits in a list answer carry three computed attributes: `waitingMinutes`, `triageName`, `overTarget`. Details in AKW-FS-03 §6d.
+
+### 3.21 Surgery (→ `akwadona-surgery`)
+One route, `/surgery/{proxy+}`.
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/surgery/summary` | WARD |
+| GET / POST | `/surgery/theatres` | WARD / admin, developer |
+| GET / PATCH / DELETE | `/surgery/theatres/{id}` | WARD / admin, developer |
+| GET / POST | `/surgery/cases` (`?status=&priority=&patientId=&surgeonId=&theatreId=&scheduledDate=&from=&to=`) | WARD / Doctors |
+| GET / PATCH | `/surgery/cases/{id}` | WARD / Doctors |
+| POST | `/surgery/cases/{id}/schedule` `{ theatreId, scheduledDate, startTime, endTime }` | WARD |
+| POST | `/surgery/cases/{id}/consent` `{ consentDocumentId? }` | WARD |
+| POST | `/surgery/cases/{id}/start` `{ identityConfirmed: true, siteMarked: true, allergiesChecked: true }` | WARD |
+| POST | `/surgery/cases/{id}/complete` `{ operativeNotes, countsCorrect: true, postOpDiagnosis?, complications?, bloodLossMl?, postOpInstructions? }` | Doctors |
+| POST | `/surgery/cases/{id}/postpone` `{ reason }` | WARD |
+| POST | `/surgery/cases/{id}/cancel` `{ reason }` | Doctors |
+
+Details in AKW-FS-03 §6e. Date-times in all four modules are ISO 8601 in UTC (`2026-11-20T08:00:00.000Z`); plain dates are `YYYY-MM-DD` and times `HH:MM` in hospital-local time.
+
+### 3.22 Laboratory (→ `akwadona-laboratory`)
+One route, `/laboratory/{proxy+}`. `LAB` = LabTechs.
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/laboratory/summary` | Doctors, Nurses, LAB |
+| GET / POST | `/laboratory/tests` (`?status=&category=&specimenType=`) | Doctors, Nurses, LAB, Billing / LAB |
+| GET / PATCH / DELETE | `/laboratory/tests/{id}` | same / LAB / admin, developer |
+| GET / POST | `/laboratory/orders` (`?status=&priority=&patientId=&orderingDoctorId=&testId=&admissionId=&critical=true`) | Doctors, Nurses, LAB / Doctors |
+| GET / PATCH | `/laboratory/orders/{id}` | same / Doctors (while `ordered`) |
+| POST | `/laboratory/orders/{id}/collect` `{ specimenBarcode? }` | Nurses, LAB, Doctors |
+| POST | `/laboratory/orders/{id}/receive` · `/reject` `{ reason }` | LAB |
+| POST | `/laboratory/orders/{id}/result` `{ resultValue | resultText, abnormal?, resultComment? }` | LAB |
+| POST | `/laboratory/orders/{id}/verify` · `/send-back` `{ reason }` | LAB only, not the person who entered the result (verify) |
+| POST | `/laboratory/orders/{id}/acknowledge` | Doctors |
+| POST | `/laboratory/orders/{id}/cancel` `{ reason }` | Doctors |
+
+Details in AKW-FS-03 §10a.
+
+### 3.23 Radiology (→ `akwadona-radiology`)
+One route, `/radiology/{proxy+}`. `RAD` = Radiologists.
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/radiology/summary` | Doctors, Nurses, RAD, Reception |
+| GET / POST | `/radiology/procedures` (`?status=&modality=`) | Doctors, Nurses, RAD, Reception, Billing / RAD |
+| GET / PATCH / DELETE | `/radiology/procedures/{id}` | same / RAD / admin, developer |
+| GET / POST | `/radiology/orders` (`?status=&priority=&modality=&patientId=&orderingDoctorId=&scheduledDate=&critical=true`) | Doctors, Nurses, RAD, Reception (redacted) / Doctors |
+| GET / PATCH | `/radiology/orders/{id}` | same / Doctors (while `ordered` or `scheduled`) |
+| POST | `/radiology/orders/{id}/schedule` `{ scheduledDate, startTime, room? }` | RAD, Reception |
+| POST | `/radiology/orders/{id}/start` `{ identityConfirmed: true, pregnancyConfirmed?: true, contrastChecked?: true }` | RAD |
+| POST | `/radiology/orders/{id}/perform` `{ technicianNotes? }` | RAD |
+| POST | `/radiology/orders/{id}/report` `{ findings, impression, critical? }` | RAD |
+| POST | `/radiology/orders/{id}/sign` | RAD only |
+| POST | `/radiology/orders/{id}/addendum` `{ text, critical? }` | RAD only |
+| POST | `/radiology/orders/{id}/acknowledge` | Doctors |
+| POST | `/radiology/orders/{id}/cancel` `{ reason }` | Doctors, RAD |
+
+Order rows carry `accessionNumber`, `pacsStatus` and `viewerUrl` (null until a PACS is connected). Details in AKW-FS-03 §10b.
+
+### 3.24 Billing (→ `akwadona-billing`)
+One route, `/billing/{proxy+}`. `CASH` = Billing, Reception.
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/billing/summary` | CASH |
+| GET / POST | `/billing/price-list` (`?status=&category=`) | CASH / Billing |
+| GET / PATCH / DELETE | `/billing/price-list/{id}` | CASH / Billing / admin, developer |
+| GET / POST | `/billing/invoices` (`?status=&patientId=&admissionId=&from=&to=`) | CASH / Billing |
+| GET / PATCH | `/billing/invoices/{id}` | CASH / Billing (while `draft`) |
+| POST | `/billing/invoices/{id}/issue` | Billing |
+| POST | `/billing/invoices/{id}/pay` `{ amount, method?, reference? }` | CASH |
+| POST | `/billing/invoices/{id}/refund` `{ amount, reason, method?, reference? }` | Billing; admin, developer above the limit |
+| POST | `/billing/invoices/{id}/void` `{ reason }` | Billing |
+| GET | `/billing/payments` (`?from=&to=&method=&patientId=`) | CASH |
+| GET | `/billing/refunds` (`?from=&to=&patientId=`) | Billing |
+| GET | `/billing/balances` | CASH |
+
+Details in AKW-FS-03 §13a.
+
+### 3.25 Insurance (→ `akwadona-insurance`)
+One route, `/insurance/{proxy+}`. `DESK` = Billing, Reception.
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/insurance/summary` | DESK |
+| GET / POST | `/insurance/payers` | DESK, Doctors / Billing |
+| GET / PATCH / DELETE | `/insurance/payers/{id}` | same / Billing / admin, developer |
+| GET / POST | `/insurance/policies` (`?status=&patientId=&payerId=&priority=`) | DESK, Doctors / DESK |
+| GET / PATCH | `/insurance/policies/{id}` | same / DESK |
+| GET / POST | `/insurance/eligibility` (`?patientId=&payerId=&policyId=&result=`) `{ policyId, serviceDate? }` | DESK, Doctors / DESK |
+| GET / POST | `/insurance/preauths` (`?status=&patientId=&payerId=&policyId=`) | DESK, Doctors / Billing, Doctors |
+| GET / PATCH | `/insurance/preauths/{id}` | same / Billing, Doctors (while `draft`) |
+| POST | `/insurance/preauths/{id}/submit` `{ payerReference? }` · `/approve` `{ approvedAmount?, authorizationNumber, validUntil? }` · `/deny` `{ reason }` | Billing |
+| POST | `/insurance/preauths/{id}/cancel` | Billing, Doctors |
+| GET / POST | `/insurance/claims` (`?status=&patientId=&payerId=&policyId=&invoiceId=`) `{ policyId, invoiceId, preauthId?, claimedAmount? }` | DESK / Billing |
+| GET / PATCH | `/insurance/claims/{id}` | DESK / Billing (while `draft`) |
+| POST | `/insurance/claims/{id}/submit` `{ payerReference? }` · `/record-payment` `{ paidAmount, remittanceReference? }` · `/deny` `{ reason, denialCode? }` · `/cancel` | Billing |
+
+Details in AKW-FS-03 §13b.
+
+### 3.26 Inventory (→ `akwadona-inventory`)
+One route, `/inventory/{proxy+}`. `REQ` = Stores, Nurses, Doctors, LabTechs, Radiologists, Pharmacists, Reception.
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/inventory/summary` | REQ |
+| GET / POST | `/inventory/items` (`?status=&category=&low=true`) | REQ / Stores |
+| GET / PATCH / DELETE | `/inventory/items/{id}` | REQ / Stores / admin, developer |
+| POST | `/inventory/items/{id}/issue` `{ quantity, department, reason? }` · `/receive` `{ quantity, reason, reference? }` · `/write-off` `{ quantity, reason }` | Stores |
+| POST | `/inventory/items/{id}/adjust` `{ countedQuantity, reason }` | admin, developer |
+| GET / POST | `/inventory/requisitions` (`?status=&department=`) `{ department, lines: [{ itemId, quantity }], neededBy?, notes? }` | REQ (own rows; Stores all) |
+| GET / PATCH | `/inventory/requisitions/{id}` | same (while `submitted`) |
+| POST | `/inventory/requisitions/{id}/approve` · `/reject` `{ reason }` · `/fulfil` | Stores |
+| POST | `/inventory/requisitions/{id}/cancel` | REQ |
+| GET / POST | `/inventory/suppliers` | Stores |
+| GET / PATCH / DELETE | `/inventory/suppliers/{id}` | Stores / Stores / admin, developer |
+| GET / POST | `/inventory/purchase-orders` (`?status=&supplierId=`) `{ supplierId, lines: [{ itemId, quantity, unitCost? }], expectedDate?, notes? }` | Stores |
+| GET / PATCH | `/inventory/purchase-orders/{id}` | Stores (while `draft`) |
+| POST | `/inventory/purchase-orders/{id}/approve` | admin, developer — not the preparer |
+| POST | `/inventory/purchase-orders/{id}/order` · `/receive` `{ lines: [{ itemId, quantity }], deliveryNote? }` · `/cancel` `{ reason }` | Stores |
+| GET | `/inventory/movements` (`?itemId=&movementType=&department=&reference=&from=&to=`) | Stores |
+
+Details in AKW-FS-03 §10c.
+
+### 3.27 Forms and consent (→ `akwadona-forms`)
+One route, `/forms/{proxy+}`. `CLIN` = Doctors, Nurses, Reception.
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/forms/summary` | CLIN |
+| GET / POST | `/forms/templates` (`?status=&category=&language=`) | CLIN / admin, developer |
+| GET / PATCH / DELETE | `/forms/templates/{id}` | CLIN / admin, developer (draft only) |
+| POST | `/forms/templates/{id}/publish` · `/retire` · `/new-version` | admin, developer |
+| GET / POST | `/forms/signed` (`?status=&patientId=&category=&relatedType=&relatedId=&templateKey=`) `{ templateId, patientId, patientName, relatedType?, relatedId?, notes? }` | CLIN |
+| GET / PATCH | `/forms/signed/{id}` | CLIN (while `pending`) |
+| POST | `/forms/signed/{id}/sign` `{ readConfirmed: true, signerName, signerRelation?, signatureMethod: drawn|typed|paper, signatureData?, paperReference? }` | CLIN |
+| POST | `/forms/signed/{id}/decline` `{ reason }` · `/revoke` `{ reason }` | CLIN |
+| GET | `/forms/check/{id}` → `{ formId, valid, documentHash, signedAt }` | CLIN |
+
+Details in AKW-FS-03 §12a.
+
+### 3.28 Staff / HR (→ `akwadona-hr`)
+One route, `/hr/{proxy+}`.
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/hr/summary` | HR |
+| GET / POST | `/hr/staff` (`?status=&staffType=&department=&contractType=&licenceState=`) | HR |
+| GET / PATCH | `/hr/staff/{id}` | HR |
+| POST | `/hr/staff/{id}/suspend` `{ reason }` · `/terminate` `{ reason, lastWorkingDay }` · `/reinstate` | HR |
+| GET / POST / PATCH | `/hr/leave`, `/hr/leave/{id}` | HR |
+| POST | `/hr/leave/{id}/approve` · `/reject` `{ reason }` · `/cancel` | HR |
+| GET / POST / PATCH / DELETE | `/hr/shifts`, `/hr/shifts/{id}` | read: HR, Doctors, Nurses · write: HR |
+| GET / POST / PATCH | `/hr/training`, `/hr/training/{id}` | HR |
+
+Details in AKW-FS-03 §15a.
+
+### 3.29 Reports (→ `akwadona-reports`)
+One route, `/reports/{proxy+}`; all `GET`, query `?from=YYYY-MM-DD&to=YYYY-MM-DD`.
+
+| Path | Role |
+|---|---|
+| `/reports/activity` | Doctors, Nurses |
+| `/reports/occupancy` | Doctors, Nurses |
+| `/reports/financial` | Billing |
+| `/reports/workforce` | HR |
+
+Answers contain counts and sums only. Details in AKW-FS-03 §14b.
+
+### 3.30 Patient portal (→ `akwadona-portal`)
+Two routes on the same API, with **different authorizers** (ADR-019).
+
+| Method | Path | Authorizer | Role |
+|---|---|---|---|
+| GET / POST | `/portal-admin/accounts` `{ patientId }` | staff pool | Reception, admin, developer |
+| GET | `/portal-admin/accounts/{patientId}` | staff pool | same |
+| POST | `/portal-admin/accounts/{patientId}/disable` `{ reason? }` · `/enable` · `/resend` | staff pool | same |
+| GET | `/portal/me` · `/portal/appointments` · `/portal/appointment-requests` · `/portal/lab-results` · `/portal/imaging-reports` · `/portal/invoices` · `/portal/forms` | **patient pool** (ID token) | the patient |
+| POST | `/portal/appointment-requests` `{ department, reason, preferredFrom?, preferredTo? }` | patient pool | the patient |
+| POST | `/portal/forms/{formId}/sign` `{ readConfirmed: true, signerName, signatureData? }` | patient pool | the patient |
+
+A staff token on `/portal/*` and a patient token on any other route are refused by API Gateway (401). Details in AKW-FS-03 §16a.
+
 ## 4. Payload shapes (representative)
 
 ### 4.1 Create patient
@@ -327,6 +612,49 @@ POST /pharmacy/dispense
 }
 ```
 
+### 4.x Module-kit conventions (outpatient, notifications, and every later module)
+
+- **List** returns a bare JSON array (no `data` wrapper), newest or oldest first as the module defines. **Create** returns 201 and the new row; **update / action** return 200 and the row; **delete** returns 200.
+- Rows never contain `PK`, `SK`, `tenantId`, `dataClass`, `expiresAt` or any `_kms_*` attribute.
+- Errors are `{ "message": "…" }`: 400 validation (all problems joined with ` | `), 403 role, 404 unknown or another hospital's id, 405 write on a read-only entity, 409 workflow step not allowed or row closed, 429 rate limit.
+- `X-Client-Request-Id` on POST create makes it idempotent for 24 h.
+- Patient and doctor ids are accepted with or without the `PATIENT#` / `DOCTOR#` prefix.
+- **409 "changed by someone else"**: every update and workflow button is checked against the revision of the row that was read. A client that gets this answer re-reads the row and lets the user decide again; it must not retry blindly.
+- `X-Client-Request-Id` is honoured on workflow buttons too (`POST …/{id}/<action>`): the same id within 24 h returns the first answer and acts once.
+- A workflow button whose handler makes its own atomic change (inventory `issue`, `receive`, `write-off`, `adjust`) answers 200 with the row as it is after the change.
+
+```jsonc
+// POST /billing/invoices
+{ "patientId": "PATIENT#6f1c…", "patientName": "Sara Ali",
+  "lines": [ { "priceItemId": "9a2e…", "quantity": 1 }, { "description": "Dressing", "unitPrice": 25, "quantity": 2 } ],
+  "discountAmount": 10, "discountReason": "Staff family" }
+// 201 (shortened)
+{ "invoiceId": "c41d…", "status": "draft", "currency": "QAR", "subtotal": 250, "discountAmount": 10, "taxAmount": 0, "total": 240,
+  "paidAmount": 0, "refundedAmount": 0, "balance": 240, "payments": [], "refunds": [],
+  "lines": [ { "priceItemId": "9a2e…", "code": "CONS", "description": "Consultation", "unitPrice": 200, "quantity": 1, "lineTotal": 200, "taxPercent": 0 }, … ] }
+
+// POST /billing/invoices/c41d…/pay      (header X-Client-Request-Id: 7f3a…)
+{ "amount": 100, "method": "card", "reference": "AUTH-778899" }
+```
+
+```jsonc
+// POST /outpatient/referrals
+{ "patientId": "PATIENT#6f1c…", "patientName": "Sara Ali", "toDoctorId": "DOCTOR#a31b…", "toDoctorName": "Dr Omar",
+  "urgency": "urgent", "reason": "Dermatology opinion", "clinicalSummary": "…" }
+// 201
+{ "referralId": "0b7e…", "status": "draft", "referralType": "internal", "urgency": "urgent", "fromDoctorId": "d-111",
+  "patientId": "PATIENT#6f1c…", "patientName": "Sara Ali", "reason": "Dermatology opinion", "createdAt": "2026-11-20T08:00:00.000Z", "updatedAt": "…" }
+
+// POST /outpatient/referrals/0b7e…/decline
+{ "responseNotes": "Please send to plastic surgery instead" }
+
+// POST /notifications/send
+{ "audience": "role", "roleGroup": "Nurses", "severity": "warn", "title": "Fire drill", "message": "Tuesday 10:00, ward B" }
+
+// PATCH /notifications/settings
+{ "remindersEnabled": true, "hoursBefore": 48, "emailEnabled": true, "smsEnabled": false }
+```
+
 ## 5. Frontend → backend route mapping
 
 Mapping from Angular route to the backend endpoints the component fetches:
@@ -369,8 +697,8 @@ Mapping from Angular route to the backend endpoints the component fetches:
 - Rate limiting beyond the per-tenant throttle — IP-level + user-level.
 
 ## 9. References
-- `lib/akwadona-cdk-stack.ts:1178-1300` — route table source
-- `lib/akwadona-cdk-stack.ts:1217-1247` — admin + operator catch-alls
+- `lib/akwadona-api-stack.ts` — route table source
+- `lib/akwadona-api-stack.ts` — admin + operator catch-alls
 - [`AKW-SAD-02-Solution-Architecture-Document.md`](AKW-SAD-02-Solution-Architecture-Document.md)
 - [`AKW-SAD-02-Solution-Architecture-Document.md`](AKW-SAD-02-Solution-Architecture-Document.md)
 - `../skills/akwadona-code-standards/SKILL.md`

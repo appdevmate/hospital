@@ -137,7 +137,7 @@ Blameless. The question is "how did the system allow this?", not "who typed the 
 | CloudFront returns 403 for everything | OAC misconfigured OR bucket policy drift | Compare `aws s3api get-bucket-policy` vs CDK stack expected value |
 | Operator sees a "tenantId" claim they didn't request | Pre-token Lambda injected it wrong | Check the Lambda logs; the operator should get `tenantId=OPERATOR` + `role=operator` |
 | Tenant subdomain gives "DNS record points to another CloudFront distribution" error | Post-teardown alias race | Use `-c skipAliases=1` two-phase deploy (`akwadona-deploy-safety` skill §2) |
-| CORS error from new subdomain | Not in `tenantSlugs[]` | Add to both `lib/akwadona-cdk-stack.ts` and `src/app/services/tenant.service.ts` |
+| CORS error from new subdomain | Not in `tenantSlugs[]` | Add to both `lib/akwadona-api-stack.ts` and `src/app/services/tenant.service.ts` |
 | Dashboard cards stack vertically (should be 4-across) | Stale `.angular/cache` dropped Tailwind utilities | `Remove-Item -Recurse -Force .angular\cache` → rebuild → redeploy |
 
 ## 7. On-call runbook essentials

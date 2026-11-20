@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-CCM-06 |
 | **Document type** | Compliance Controls Matrix (CCM) — regulatory requirement → implemented control → evidence; includes the Data Protection Impact Assessment (DPIA) |
-| **Version** | 1.1 |
+| **Version** | 1.2 |
 | **Status** | Approved |
 | **Classification** | Confidential — auditor and customer DPO copy on request |
 | **Owner** | Security Officer / DPO |
@@ -19,6 +19,7 @@
 | **Version** | **Date** | **Author** | **Change** |
 | 1.0 | 2026-10-30 | Platform team | Consolidated into the enterprise document set; control statements corrected to match the deployed stack (MFA optional, WAF disabled, two alarms, probe manual) |
 | 1.1 | 2026-10-31 | Platform team | Added "This document answers" and "Abbreviations used in this document" blocks after document control |
+| 1.2 | 2026-11-09 | Platform team | ADR-013 stack split (Core / API / Monitoring); new post-rebuild identifiers; DNS corrected to Route 53 |
 
 ## This document answers
 
@@ -186,7 +187,7 @@ The strongest claim Akwadona makes to customers:
 
 The proof in one paragraph:
 
-Every PHI field is encrypted with a per-tenant KMS Customer-Managed Key. The decrypt permission on each key is granted ONLY to Lambda execution roles (via a key-policy condition matching `AkwadonaCdkStack-*ServiceRole*`). No human IAM principal — including Akwadona engineers, the deploy user, or even the AWS account root in day-to-day operation — has decrypt. CloudTrail records every Decrypt call with the calling principal. Any human-principal decrypt would be visible and trigger immediate investigation.
+Every PHI field is encrypted with a per-tenant KMS Customer-Managed Key. The decrypt permission on each key is granted ONLY to Lambda execution roles (via a key-policy condition matching `AkwadonaApiStack-*ServiceRole*` / `AkwadonaCoreStack-*ServiceRole*` (legacy `AkwadonaCdkStack-*` retained for pre-split keys)). No human IAM principal — including Akwadona engineers, the deploy user, or even the AWS account root in day-to-day operation — has decrypt. CloudTrail records every Decrypt call with the calling principal. Any human-principal decrypt would be visible and trigger immediate investigation.
 
 Empirical exhibits in the compliance binder:
 
@@ -218,7 +219,7 @@ For each compliance requirement, the file that proves it:
 
 Code-level evidence:
 
-- `akwadona-cdk/lib/akwadona-cdk-stack.ts` — infrastructure-as-code (tenant key maps, IAM policies, table schema, GSIs).
+- `akwadona-cdk/lib/akwadona-core-stack.ts` — infrastructure-as-code (tenant key maps, IAM policies, table schema, GSIs).
 - `akwadona-cdk/lambda/_shared/crypto.js` — envelope encryption + HMAC helper (the security primitives).
 - `akwadona-cdk/lambda/_shared/compliance.js` — data-class tagging + retention constants.
 - Every `akwadona-cdk/lambda/<name>/index.js` — application code that ties primitives to API endpoints.
@@ -524,12 +525,12 @@ For an auditor / customer legal review, here are the file references that prove 
 | HIPAA control | Akwadona evidence file |
 |---|---|
 | Access control (a)(2)(iv) — Encryption | `AKW-SSP-05-System-Security-Plan.md`, `akwadona-cdk/lambda/_shared/crypto.js` |
-| Access management (a)(4)(ii)(B) — Per-tenant isolation | `AKW-SAD-02-Solution-Architecture-Document.md`, `akwadona-cdk/lib/akwadona-cdk-stack.ts` (tenant-entityType-index) |
+| Access management (a)(4)(ii)(B) — Per-tenant isolation | `AKW-SAD-02-Solution-Architecture-Document.md`, `akwadona-cdk/lib/akwadona-core-stack.ts / akwadona-api-stack.ts` (tenant-entityType-index) |
 | Search lookups without PHI leak | `AKW-SSP-05-System-Security-Plan.md` |
 | Audit log encryption | `akwadona-cdk/lambda/akwadona-appointments/index.js` writeAudit() |
 | Idempotency / replay protection | `AKW-SAD-02-Solution-Architecture-Document.md` Phase D |
 | Contingency plan / offline mode | Phase E + F in `AKW-EH-10-Engineering-Handbook.md` |
-| Person authentication | Cognito config in `akwadona-cdk/lib/akwadona-cdk-stack.ts` (lines 338–404) |
+| Person authentication | Cognito config in `akwadona-cdk/lib/akwadona-core-stack.ts` |
 | Transmission security | CloudFront + ACM in CDK stack |
 
 ---

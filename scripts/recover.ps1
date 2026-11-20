@@ -4,14 +4,14 @@
 # Automates EVERYTHING learned from the Aug-2026 rebuild cycle:
 #
 #   1. Cancels pending per-tenant KMS key deletions (7-day window only).
-#   2. PHASE 1 deploy: `cdk deploy -c skipAliases=1` -- creates the whole
+#   2. PHASE 1 deploy: `cdk deploy --all -c skipAliases=1` -- creates all three
 #      stack WITHOUT CloudFront aliases. This dodges CloudFront's anti-hijack
 #      check, which rejects aliases while GoDaddy CNAMEs still point at the
 #      old (destroyed) distribution.
 #   3. Upserts Route 53 records (NO manual DNS work): apex ALIAS +
 #      www/tiryaq/alshifaa CNAMEs -> new CloudFront domain, then waits for
 #      the change to be INSYNC.
-#   4. PHASE 2 deploy: normal `cdk deploy` -- attaches the aliases.
+#   4. PHASE 2 deploy: `cdk deploy --all` -- attaches the aliases.
 #   5. Cognito custom domain auth.akwadona.com: deletes the stale `auth`
 #      record from Route 53, creates the Cognito domain, then upserts the
 #      `auth` CNAME at the new Cognito CloudFront target. Fully automatic.
@@ -35,7 +35,9 @@
 $ErrorActionPreference = 'Continue'
 
 # --- Configuration -----------------------------------------------------------
-$STACK_NAME     = 'AkwadonaCdkStack'
+# ADR-013 (2026-11-09): three stacks. Outputs are looked up across all of them.
+$STACKS         = @('AkwadonaCoreStack','AkwadonaApiStack','AkwadonaModulesStack','AkwadonaMonitoringStack')
+$STACK_NAME     = 'AkwadonaCoreStack'   # kept for messages
 $USER_POOL_NAME = 'akwadona-user-pool'
 $CDK_FOLDER     = "$PSScriptRoot\..\akwadona-cdk"
 $APP_FOLDER     = "$PSScriptRoot\.."
@@ -52,8 +54,12 @@ $OPERATOR_PASS  = 'Apps@1234567'
 
 function Get-StackOutput {
     param([string]$Key)
-    return aws cloudformation describe-stacks --stack-name $STACK_NAME `
-        --query "Stacks[0].Outputs[?OutputKey=='$Key'].OutputValue|[0]" --output text 2>$null
+    foreach ($st in $STACKS) {
+        $v = aws cloudformation describe-stacks --stack-name $st `
+            --query "Stacks[0].Outputs[?OutputKey=='$Key'].OutputValue|[0]" --output text 2>$null
+        if ($v -and $v -ne 'None') { return $v }
+    }
+    return $null
 }
 
 # Upsert a batch of Route 53 records and wait until the change is INSYNC.
@@ -108,7 +114,7 @@ Write-Host "--- Step 2: PHASE 1 cdk deploy (skipAliases=1) ---" -ForegroundColor
 Push-Location $CDK_FOLDER
 $env:CDK_DEPLOY_ACCOUNT = '483176634665'
 $env:CDK_DEPLOY_REGION  = 'us-east-1'
-npx cdk deploy $STACK_NAME -c skipAliases=1 --require-approval never
+npx cdk deploy --all -c skipAliases=1 --require-approval never
 $phase1Ok = $LASTEXITCODE -eq 0
 Pop-Location
 if (-not $phase1Ok) {
@@ -171,7 +177,7 @@ if (Set-R53Records -Changes $changes) {
 Write-Host ""
 Write-Host "--- Step 4: PHASE 2 cdk deploy (attach aliases) ---" -ForegroundColor Cyan
 Push-Location $CDK_FOLDER
-npx cdk deploy $STACK_NAME --require-approval never
+npx cdk deploy --all --require-approval never
 $phase2Ok = $LASTEXITCODE -eq 0
 Pop-Location
 if (-not $phase2Ok) {
@@ -283,6 +289,18 @@ if ($newPool -and $newClient -and $newApi) {
     $c = $c -replace "apiBaseUrl = 'https://[a-z0-9]+\.execute-api\.us-east-1\.amazonaws\.com'", "apiBaseUrl = '$newApi'"
     Set-Content -Path $f -Value $c -Encoding UTF8 -NoNewline
     Write-Host "  Patched src/app/services/config.ts (api=$newApi)"
+
+    # services/portal-config.ts -- patient portal app client (separate user pool)
+    $newPatientClient = Get-StackOutput 'PatientClientId'
+    $f = "$APP_FOLDER\src\app\services\portal-config.ts"
+    if ($newPatientClient -and (Test-Path $f)) {
+        $c = Get-Content -Raw $f
+        $c = $c -replace "clientId: '[A-Za-z0-9_]+'", "clientId: '$newPatientClient'"
+        Set-Content -Path $f -Value $c -Encoding UTF8 -NoNewline
+        Write-Host "  Patched src/app/services/portal-config.ts (patient client=$newPatientClient)"
+    } else {
+        Write-Host "  Patient portal client id not found -- set it in src/app/services/portal-config.ts" -ForegroundColor Yellow
+    }
 } else {
     Write-Host "  Could not read stack outputs -- patch configs manually!" -ForegroundColor Red
 }
@@ -338,7 +356,7 @@ Write-Host "=== Recover complete ===" -ForegroundColor Green
 Write-Host "Finished at $(Get-Date -Format 'HH:mm:ss')."
 Write-Host ""
 Write-Host "Stack outputs:" -ForegroundColor Cyan
-aws cloudformation describe-stacks --stack-name $STACK_NAME --query "Stacks[0].Outputs" --output table
+foreach ($st in $STACKS) { aws cloudformation describe-stacks --stack-name $st --query "Stacks[0].Outputs" --output table }
 Write-Host ""
 Write-Host "Next steps:" -ForegroundColor Cyan
 Write-Host "  1. Wait ~2 min for the CloudFront invalidation, then sign in at"

@@ -1,6 +1,9 @@
 import { Injectable } from '@angular/core';
 
-export type UserRole = 'developer' | 'admin' | 'doctor' | 'pharmacist' | 'patient' | 'unknown';
+// 2026-11-20 — nurse, reception, labtech, radiologist, billing and hr were
+// added with the module-kit modules (ADR-017). Each one maps to a Cognito
+// group of the same idea: Nurses, Reception, LabTechs, Radiologists, Billing, HR, Stores.
+export type UserRole = 'developer' | 'admin' | 'doctor' | 'pharmacist' | 'nurse' | 'reception' | 'labtech' | 'radiologist' | 'billing' | 'hr' | 'stores' | 'patient' | 'unknown';
 
 export interface CurrentUser {
     role: UserRole;
@@ -72,6 +75,20 @@ export class AuthService {
         return this._groups.includes('Pharmacists');
     }
 
+    /** Cognito groups from the access token (e.g. ['Doctors']). Display only — the server re-checks every call. */
+    get groups(): string[] {
+        void this.current;
+        return [...this._groups];
+    }
+
+    /** True for Admin / Developers, or when the user is in at least one of the given groups. An empty list means "everyone". */
+    inAnyGroup(groups?: string[]): boolean {
+        const mine = this.groups;
+        if (mine.includes('Admin') || mine.includes('Developers')) return true;
+        if (!groups || !groups.length) return true;
+        return groups.some((g) => mine.includes(g));
+    }
+
     invalidate() {
         this._user = null;
         this._groups = [];
@@ -82,6 +99,13 @@ export class AuthService {
         if (role === 'admin' || groups.includes('Admin')) return 'admin';
         if (role === 'doctor' || groups.includes('Doctors')) return 'doctor';
         if (role === 'pharmacist' || groups.includes('Pharmacists')) return 'pharmacist';
+        if (groups.includes('Nurses')) return 'nurse';
+        if (groups.includes('Reception')) return 'reception';
+        if (groups.includes('LabTechs')) return 'labtech';
+        if (groups.includes('Radiologists')) return 'radiologist';
+        if (groups.includes('Billing')) return 'billing';
+        if (groups.includes('HR')) return 'hr';
+        if (groups.includes('Stores')) return 'stores';
         if (role === 'patient' || groups.includes('Patients')) return 'patient';
         return 'unknown';
     }

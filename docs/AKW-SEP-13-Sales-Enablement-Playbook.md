@@ -126,7 +126,7 @@
 
 | # | Differentiator | Proof |
 |---|---|---|
-| 1 | **Zero-knowledge platform** — per-tenant KMS CMKs + operator IAM DENY. Vendor cannot read patient data. | `AKW-SSP-05-System-Security-Plan.md`, `lib/akwadona-cdk-stack.ts` IAM blocks |
+| 1 | **Zero-knowledge platform** — per-tenant KMS CMKs + operator IAM DENY. Vendor cannot read patient data. | `AKW-SSP-05-System-Security-Plan.md`, `lib/akwadona-api-stack.ts` IAM blocks |
 | 2 | **PDPPL + HIPAA + GDPR mapped**, article by article | `AKW-CCM-06` |
 | 3 | **SaaS pricing** — rent, don't buy; no million-dollar implementation | commercial sheet |
 | 4 | **Arabic-first + 6-language UX** with RTL support | `AKW-FS-03-Functional-Specification.md`, screenshots |

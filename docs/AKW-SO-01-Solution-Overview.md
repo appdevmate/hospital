@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-SO-01 |
 | **Document type** | Solution Overview (Executive Summary + Glossary) |
-| **Version** | 1.1 |
+| **Version** | 1.3 |
 | **Status** | Approved |
 | **Classification** | Internal — shareable with prospects under NDA |
 | **Owner** | Founder / Product |
@@ -19,6 +19,8 @@
 | **Version** | **Date** | **Author** | **Change** |
 | 1.0 | 2026-10-30 | Platform team | Consolidated from the plain-English guide and the learning-path appendices into the enterprise document set |
 | 1.1 | 2026-10-31 | Platform team | Added "This document answers" and "Abbreviations used in this document" blocks after document control |
+| 1.2 | 2026-11-09 | Platform team | ADR-013 stack split (Core / API / Monitoring); new post-rebuild identifiers; DNS corrected to Route 53 |
+| 1.3 | 2026-11-20 | Platform team | Four CloudFormation stacks (ADR-017) |
 
 ## This document answers
 
@@ -210,7 +212,7 @@ At no point does the patient's name exist in plain text anywhere Akwadona staff 
 |---|---|
 | Cloud | AWS, account `483176634665`, region `us-east-1` (N. Virginia); Bahrain `me-south-1` planned for the data-residency tier |
 | Domain | `akwadona.com` (registered at GoDaddy) — `www` for the operator console, `<slug>.akwadona.com` per hospital |
-| Infrastructure as code | One CloudFormation stack, `AkwadonaCdkStack`, written in AWS CDK (TypeScript) |
+| Infrastructure as code | Four CloudFormation stacks (`AkwadonaCoreStack`, `AkwadonaApiStack`, `AkwadonaModulesStack`, `AkwadonaMonitoringStack`) written in AWS CDK (TypeScript) |
 | Front end | Angular 20, PrimeNG, Tailwind, PWA (installable, works offline) |
 | Back end | 42 Node.js 20 Lambda functions behind one HTTP API |
 | Database | One DynamoDB table (`Hospital`) with 9 indexes |
@@ -324,7 +326,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **What it is:** A way to describe AWS infrastructure as code (TypeScript). You write code, run `cdk deploy`, AWS builds the matching infrastructure.
 - **Why it exists (objective):** to make infrastructure repeatable, reviewable, and recoverable. Without CDK, you build things by clicking around the AWS Console — and if your account is wiped, you can't rebuild from memory.
 - **Real-life example:** Architectural blueprints. Workers build a building from the blueprint. If the building burns down, you rebuild from the same blueprint.
-- **How Akwadona uses it:** the file `akwadona-cdk/lib/akwadona-cdk-stack.ts` describes our whole AWS setup as one CloudFormation stack named `AkwadonaCdkStack`. `npx cdk deploy` brings up the entire system from scratch in ~5 minutes. The stack is at 496 of CloudFormation's 500-resource ceiling — see `AKW-SAD-02-Solution-Architecture-Document.md` §9 for the split plan.
+- **How Akwadona uses it:** the four files under `akwadona-cdk/lib/` (`akwadona-core-stack.ts`, `akwadona-api-stack.ts`, `akwadona-modules-stack.ts`, `akwadona-monitoring-stack.ts`) describe our whole AWS setup as four CloudFormation stacks. `npx cdk deploy --all` brings up the entire system from scratch in ~6 minutes. The split (ADR-013, ADR-017) keeps every stack under CloudFormation's 500-resource ceiling.
 
 #### 3.11 ACM — AWS Certificate Manager
 
@@ -635,7 +637,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **Why it exists (objective):** to make infrastructure reviewable (in git), repeatable, and recoverable.
 - **Real-life example:** The recipe in a cookbook — anyone with the recipe can reproduce the dish.
 - **How Akwadona uses it:** CDK is our IaC tool. The `akwadona-cdk/` folder is our infrastructure recipe.
-- **See in AWS Console:** [CloudFormation → Stacks](https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks) — look for `AkwadonaCdkStack`. "Resources" tab lists every AWS resource CDK created; "Events" shows the deploy history.
+- **See in AWS Console:** [CloudFormation → Stacks](https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks) — look for the three `Akwadona*Stack` entries. "Resources" tab lists every AWS resource CDK created; "Events" shows the deploy history.
 
 #### 4.36 Region / Availability Zone (AZ)
 

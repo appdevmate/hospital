@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-IRP-09 |
 | **Document type** | Incident Response Plan (IRP) — ITIL incident management + HIPAA §164.308(a)(6) / PDPPL / GDPR Art. 33–34 breach procedure |
-| **Version** | 1.1 |
+| **Version** | 1.2 |
 | **Status** | Approved |
 | **Classification** | Confidential — Internal; on-call must have offline access |
 | **Owner** | Security Officer |
@@ -19,6 +19,7 @@
 | **Version** | **Date** | **Author** | **Change** |
 | 1.0 | 2026-10-30 | Platform team | Consolidated into the enterprise document set; live identifiers verified |
 | 1.1 | 2026-10-31 | Platform team | Added "This document answers" and "Abbreviations used in this document" blocks after document control |
+| 1.2 | 2026-11-09 | Platform team | ADR-013 stack split (Core / API / Monitoring); new post-rebuild identifiers; DNS corrected to Route 53 |
 
 ## This document answers
 
@@ -214,12 +215,12 @@ Blameless. The question is "how did the system allow this?", not "who typed the 
 | First login after a quiet night times out | Pre-token Lambda cold-started past Cognito's 5s cap | Invoke with `{"_warmup":true}` to warm it; consider re-adding EventBridge warmer |
 | `aws s3 sync` prints uploads but S3 shows old files | IAM user missing KMS Encrypt on frontend data CMK | Add `kms:Encrypt` + `kms:GenerateDataKey` on the data key alias |
 | CloudFront returns 403 for everything | OAC misconfigured OR bucket policy drift | Compare `aws s3api get-bucket-policy` vs CDK stack expected |
-| Operator claims they can decrypt tenant data | Explicit DENY was removed from operator Lambda role | Restore the DENY block in `lib/akwadona-cdk-stack.ts` (search `Wildcard DENY for any current + future wizard-created tenant CMKs`) and redeploy |
+| Operator claims they can decrypt tenant data | Explicit DENY was removed from operator Lambda role | Restore the DENY block in `lib/akwadona-api-stack.ts` (search `Wildcard DENY for any current + future wizard-created tenant CMKs`) and redeploy |
 | Patient name search returns nothing | Filter is running on ciphertext (pre-2026-10-29 code) | Ensure `getAllPatients`/`getAllDoctors` are the post-2026-10-29 versions (header says "2026-10-29 rewrite") |
 | First login of the day is a 504 | Pre-token Lambda > 5 s (cold start + table Scan on old code) | Confirm the EventBridge warmer rule exists and the pre-token Lambda is the GSI-Query version |
 | Doctor sees no patients after being created | Doctor row's email is encrypted; old pre-token looked it up by plaintext | Deploy the 2026-10-29 pre-token Lambda (HMAC lookup) — needs the `kms:GenerateMac` grant from the same CDK change |
 | Tenant subdomain gives "DNS record points to another CloudFront distribution" error | Post-teardown alias race | Use `-c skipAliases=1` two-phase deploy ([`AKW-OPS-08-Operations-Runbook.md`](AKW-OPS-08-Operations-Runbook.md)) |
-| CORS error from new subdomain | Not in `tenantSlugs[]` | Add to both `lib/akwadona-cdk-stack.ts` and `src/app/services/tenant.service.ts` |
+| CORS error from new subdomain | Not in `tenantSlugs[]` | Add to both `lib/akwadona-api-stack.ts` and `src/app/services/tenant.service.ts` |
 | Dashboard cards stack vertically (should be 4-across) | Stale `.angular/cache` dropped Tailwind utilities | `Remove-Item -Recurse -Force .angular\cache` → rebuild → redeploy |
 | Doctor cannot see any patients | Pre-token Lambda didn't inject `doctorId`; or Cognito user missing from `Doctors` group | Check group membership + `doctorId` claim in access token |
 | Scribe returns `AccessDenied` on Bedrock | Model ID is bare FM instead of inference profile | Confirm `BEDROCK_MODEL_ID=us.anthropic.claude-haiku-4-5-...` and the IAM allows the profile ARN |

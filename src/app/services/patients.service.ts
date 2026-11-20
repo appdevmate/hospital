@@ -24,6 +24,9 @@ export interface Patient {
     medications?: string[] | null;
     notes?: string | null;
     bloodGroup?: string | null;
+    emergencyContactName?: string | null;
+    emergencyContactPhone?: string | null;
+    emergencyContactRelation?: string | null;
     address?: string | null;
     deletedAt?: string | null;
 }
@@ -63,6 +66,9 @@ export interface CreateUpdatePatientRequest {
     notes?: string | null;
     job?: string;
     bloodGroup?: string | null;
+    emergencyContactName?: string | null;
+    emergencyContactPhone?: string | null;
+    emergencyContactRelation?: string | null;
 }
 
 export interface GetPatientsPageOpts {

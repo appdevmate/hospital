@@ -74,42 +74,12 @@ function getCaller(event) {
 // mutating call. If we've already processed that id, return the cached response
 // instead of running the write a second time. Records auto-expire in 24h via
 // the table's TTL on `expiresAt`.
-function getClientRequestId(event) {
-    const h = event.headers || {};
-    return h['x-client-request-id'] || h['X-Client-Request-Id'] || null;
-}
-
-async function checkIdempotency(cid) {
-    if (!cid) return null;
-    try {
-        const r = await db.send(new GetCommand({
-            TableName: TABLE_NAME,
-            Key: { PK: `IDEMP#${cid}`, SK: 'PROFILE' }
-        }));
-        if (r.Item && r.Item.response) return JSON.parse(r.Item.response);
-    } catch (_) {}
-    return null;
-}
-
-async function storeIdempotency(cid, response) {
-    if (!cid) return;
-    try {
-        await db.send(new PutCommand({
-            TableName: TABLE_NAME,
-            Item: {
-                PK:              `IDEMP#${cid}`,
-                SK:              'PROFILE',
-                EntityType:      'IDEMPOTENCY',
-                clientRequestId: cid,
-                response:        JSON.stringify(response),
-                dataClass:       'SYSTEM',
-                createdAt:       new Date().toISOString(),
-                updatedAt:       new Date().toISOString(),
-                expiresAt:       Math.floor(Date.now() / 1000) + 86400 // 24h TTL
-            }
-        }));
-    } catch (_) {}
-}
+// R-30 fix (2026-11-21): the replay memory is kept per hospital, checked against the caller's
+// hospital, and encrypted with the hospital key — see idempotency.js.
+const idem = require('./idempotency');
+function getClientRequestId(event) { return idem.requestKey(event); }
+async function checkIdempotency(cid) { return idem.check(cid); }
+async function storeIdempotency(cid, response) { return idem.store(cid, response); }
 
 // ── Audit Trail ───────────────────────────────────────────────────────────────
 // Step 3 — `before` / `after` are JSON snapshots of the appointment, which
@@ -148,6 +118,13 @@ async function writeAudit(action, entityId, actorEmail, actorName, before, after
 // (look it up live from the doctor profile when needed).
 async function writeDoctorPatientRelation(doctorId, patientId, patientName, now, tenantId) {
     if (!doctorId) return;   // no UUID = nothing to write
+    // 2026-11-20 fix — the frontend sends doctorId as the doctor row's PK
+    // ("DOCTOR#<uuid>"), but the link row must live at PK = DOCTOR#<uuid>
+    // (bare uuid = the JWT `doctorId` claim that getAllPatients queries).
+    // Without this strip the link was written under "DOCTOR#DOCTOR#<uuid>"
+    // and the doctor's patient list came back empty.
+    doctorId  = String(doctorId).replace(/^DOCTOR#/, '');
+    patientId = String(patientId).replace(/^PATIENT#/, '');
     try {
         await db.send(new PutCommand({
             TableName: TABLE_NAME,
@@ -194,6 +171,35 @@ function validateAppointment(body) {
 
 // ── Duty-day validation (#2) ────────────────────────────────────────────────
 const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+// ── Doctor leave (2026-11-20, AKW-FS-03 APPT-9) ───────────────────────────────
+// Leave rows are written by the akwadona-outpatient Lambda (EntityType
+// DOCTOR_LEAVE). An APPROVED leave that covers the date blocks the booking.
+// doctorId may be stored bare or as "DOCTOR#<uuid>", so it is compared in
+// code after stripping the prefix; status and dates are plaintext and
+// filtered by DynamoDB. Query on the tenant GSI — never a Scan.
+async function findDoctorLeave(doctorId, date, tenantId) {
+    if (!doctorId || !date || !tenantId) return null;
+    const bare = (v) => String(v || '').replace(/^[A-Z_]+#/, '');
+    try {
+        let lastKey;
+        do {
+            const r = await db.send(new QueryCommand({
+                TableName: TABLE_NAME,
+                IndexName: 'tenant-entityType-index',
+                KeyConditionExpression: 'tenantId = :tid AND EntityType = :et',
+                FilterExpression: '#s = :ap AND #f <= :d AND #t >= :d AND attribute_not_exists(deletedAt)',
+                ExpressionAttributeNames: { '#s': 'status', '#f': 'fromDate', '#t': 'toDate' },
+                ExpressionAttributeValues: { ':tid': tenantId, ':et': 'DOCTOR_LEAVE', ':ap': 'approved', ':d': date },
+                ExclusiveStartKey: lastKey
+            }));
+            const hit = (r.Items || []).find(l => bare(l.doctorId) === bare(doctorId));
+            if (hit) return hit;
+            lastKey = r.LastEvaluatedKey;
+        } while (lastKey);
+    } catch (_) { /* leave lookup must never block booking on an infrastructure error */ }
+    return null;
+}
 
 async function getDoctorDutyDays(doctorId) {
     if (!doctorId) return null;
@@ -393,6 +399,12 @@ exports.handler = async (event) => {
             if (wd && !allowed.includes(normDay(wd))) {
                 return err(400, `Doctor is not on duty on ${wd}. Duty days: ${dutyDays.join(', ')}.`);
             }
+        }
+
+        // Doctor must not be on approved leave that day.
+        {
+            const leave = await findDoctorLeave(body.doctorId, body.date, tenantId);
+            if (leave) return err(400, `Doctor is on leave from ${leave.fromDate} to ${leave.toDate}.`);
         }
 
         // Reject appointments whose end time has already passed.
@@ -627,6 +639,10 @@ exports.handler = async (event) => {
                 if (wd && !allowed.includes(normDay(wd))) {
                     return err(400, `Doctor is not on duty on ${wd}. Duty days: ${dutyDays.join(', ')}.`);
                 }
+            }
+            if (body.status !== 'cancelled') {
+                const leave = await findDoctorLeave(effDoctorId, effDate, tenantId);
+                if (leave) return err(400, `Doctor is on leave from ${leave.fromDate} to ${leave.toDate}.`);
             }
         }
 

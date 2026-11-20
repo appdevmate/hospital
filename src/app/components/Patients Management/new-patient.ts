@@ -729,6 +729,32 @@ import { GENDER_OPTIONS, BLOOD_TYPE_OPTIONS } from '@/shared/form-constants';
                         </div>
                     </div>
 
+                    <!-- Emergency contact -->
+                    <div class="mb-6">
+                        <h4 class="section-title">Emergency Contact</h4>
+                        <div class="mb-4">
+                            <p-floatLabel variant="on">
+                                <input pInputText id="emergencyContactName" formControlName="emergencyContactName" autocomplete="off" maxlength="120" class="w-full" />
+                                <label for="emergencyContactName"><i class="pi pi-user"></i> Contact Name</label>
+                            </p-floatLabel>
+                        </div>
+                        <div class="mb-4">
+                            <p-floatLabel variant="on">
+                                <input pInputText id="emergencyContactPhone" formControlName="emergencyContactPhone" autocomplete="off" maxlength="20" class="w-full" />
+                                <label for="emergencyContactPhone"><i class="pi pi-phone"></i> Contact Phone</label>
+                            </p-floatLabel>
+                            @if (form.get('emergencyContactPhone')?.invalid && form.get('emergencyContactPhone')?.touched) {
+                                <small class="text-red-500">Use digits only, with an optional + at the start.</small>
+                            }
+                        </div>
+                        <div class="mb-4">
+                            <p-floatLabel variant="on">
+                                <input pInputText id="emergencyContactRelation" formControlName="emergencyContactRelation" autocomplete="off" maxlength="60" class="w-full" />
+                                <label for="emergencyContactRelation"><i class="pi pi-users"></i> Relation (e.g. wife, brother)</label>
+                            </p-floatLabel>
+                        </div>
+                    </div>
+
                     <!-- Notes -->
                     <div class="mb-6">
                         <h4 class="section-title">Notes</h4>
@@ -798,6 +824,9 @@ export class NewPatient implements AfterViewInit, OnDestroy {
             medicalHistory: [''],
             allergies: [[]],
             medications: [[]],
+            emergencyContactName: ['', [Validators.maxLength(120)]],
+            emergencyContactPhone: ['', [Validators.pattern(/^\+?[0-9 ()-]{6,20}$/)]],
+            emergencyContactRelation: ['', [Validators.maxLength(60)]],
             notes: [''],
             bloodGroup: ['']
             // department, specialization, admissionDate removed
@@ -868,6 +897,9 @@ export class NewPatient implements AfterViewInit, OnDestroy {
             medicalHistory: f.medicalHistory ? f.medicalHistory.trim() : null,
             allergies: Array.isArray(f.allergies) ? f.allergies : [],
             medications: Array.isArray(f.medications) ? f.medications : [],
+            emergencyContactName: f.emergencyContactName ? f.emergencyContactName.trim() : null,
+            emergencyContactPhone: f.emergencyContactPhone ? f.emergencyContactPhone.trim() : null,
+            emergencyContactRelation: f.emergencyContactRelation ? f.emergencyContactRelation.trim() : null,
             notes: f.notes ? f.notes.trim() : null,
             bloodGroup: f.bloodGroup ? f.bloodGroup.trim() : null
         };
@@ -886,7 +918,7 @@ export class NewPatient implements AfterViewInit, OnDestroy {
     }
 
     reset(): void {
-        this.form.reset({ name: '', email: '', dob: '', gender: '', phone: '', qid: '', insurance: '', status: '', bedNumber: '', ward: '', medicalHistory: '', allergies: [], medications: [], notes: '', bloodGroup: '' }, { emitEvent: false });
+        this.form.reset({ name: '', email: '', dob: '', gender: '', phone: '', qid: '', insurance: '', status: '', bedNumber: '', ward: '', medicalHistory: '', allergies: [], medications: [], notes: '', bloodGroup: '', emergencyContactName: '', emergencyContactPhone: '', emergencyContactRelation: '' }, { emitEvent: false });
         this.resetFormState();
     }
 

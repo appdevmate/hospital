@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-OPS-08 |
 | **Document type** | Operations Runbook / Standard Operating Procedures (SOP) — deployment, release management, monitoring, backup and disaster recovery, environment setup |
-| **Version** | 1.1 |
+| **Version** | 1.5 |
 | **Status** | Approved |
 | **Classification** | Confidential — Internal |
 | **Owner** | Operations / On-call |
@@ -19,6 +19,10 @@
 | **Version** | **Date** | **Author** | **Change** |
 | 1.0 | 2026-10-30 | Platform team | Consolidated into the enterprise document set; live identifiers verified |
 | 1.1 | 2026-10-31 | Platform team | Added "This document answers" and "Abbreviations used in this document" blocks after document control |
+| 1.2 | 2026-11-09 | Platform team | ADR-013 stack split (Core / API / Monitoring); new post-rebuild identifiers; DNS corrected to Route 53 |
+| 1.3 | 2026-11-20 | Platform team | Four stacks; release verification gains the unit tests and the role-name check; §7 note on reminder e-mail (SES production access) |
+| 1.4 | 2026-11-20 | Platform team | Staff groups to create users in (incl. Stores); billing settings are CDK environment values |
+| 1.5 | 2026-11-21 | Platform team | Patient portal after deploy: portal-config.ts, first invitation, patient pool retained on teardown |
 
 ## This document answers
 
@@ -121,7 +125,7 @@ Always re-verify before use. The frontend bucket name is CloudFormation-generate
 
 | Resource | Current value | How to verify |
 |---|---|---|
-| CloudFormation stack | `AkwadonaCdkStack` | `aws cloudformation describe-stacks --stack-name AkwadonaCdkStack --query "Stacks[].StackStatus"` |
+| CloudFormation stacks | `AkwadonaCoreStack`, `AkwadonaApiStack`, `AkwadonaModulesStack`, `AkwadonaMonitoringStack` | `aws cloudformation list-stacks --stack-status-filter CREATE_COMPLETE UPDATE_COMPLETE --query "StackSummaries[?starts_with(StackName,'Akwadona')].[StackName,StackStatus]" --output table` |
 | Frontend S3 bucket | `akwadonacdkstack-akwadonafrontendbucket*` (random suffix) | `aws s3 ls \| Select-String akwadonacdkstack-akwadonafrontendbucket` |
 | Documents S3 bucket | `akwadona-documents-483176634665-us-east-1` | fixed name — see CDK |
 | CloudFront distribution | `E1YOKWKHQNSPQW` → `d378t54x9p802t.cloudfront.net` | `aws cloudfront list-distributions --query "DistributionList.Items[?Aliases.Items[?@=='akwadona.com']].Id"` |
@@ -148,7 +152,7 @@ Verify current profile: `aws sts get-caller-identity --profile <name>`.
 cd akwadona-cdk
 npm install
 npm run build
-npx cdk diff AkwadonaCdkStack --profile tiryaq-cdk
+npx cdk diff --all --profile tiryaq-cdk
 ```
 
 Read every line of the diff. Flag any:
@@ -158,7 +162,7 @@ Read every line of the diff. Flag any:
 
 #### 5.2 Deploy
 ```powershell
-npx cdk deploy AkwadonaCdkStack --require-approval never --profile tiryaq-cdk
+npx cdk deploy --all --require-approval never --profile tiryaq-cdk
 ```
 
 Typical time: 2–8 minutes depending on changes.
@@ -232,7 +236,7 @@ Expect ~30 min end-to-end + DNS propagation.
 | Scenario | Action |
 |---|---|
 | Bad Lambda deploy | `git checkout <prev-commit> -- akwadona-cdk/lambda/<folder>/`, repeat §7. |
-| Bad CFN deploy mid-change | CloudFormation auto-rolls-back. If stuck: `aws cloudformation continue-update-rollback --stack-name AkwadonaCdkStack`. |
+| Bad CFN deploy mid-change | CloudFormation auto-rolls-back. If stuck: `aws cloudformation continue-update-rollback --stack-name <the failed stack>`. |
 | Bad frontend deploy | Checkout previous commit, rebuild, repeat §6. |
 | Entire account unrecoverable | `scripts/teardown.ps1` → `scripts/recover.ps1`. |
 
@@ -284,7 +288,7 @@ Watch three things:
 - Browser DevTools on `https://www.akwadona.com` → Network tab after invalidation completes.
 
 
-## 3a. The 2026-10-29 change set — deploy checklist (pending)
+## 3a. The 2026-10-29 change set — deploy checklist (DEPLOYED 2026-11-09 via recover.ps1; kept as the template for future change sets)
 
 ### 12a. The 2026-10-29 change set — deploy checklist
 
@@ -297,7 +301,7 @@ This is one coordinated release: a CDK change plus 47 Lambda folders plus three 
 ```powershell
 cd "C:\Users\Sami Toufic Taha\Desktop\aws apps\hospital"
 git status --short | Measure-Object -Line          # expect ~70 changed/new files
-git diff akwadona-cdk/lib/akwadona-cdk-stack.ts     # the infra change — read every hunk
+git diff akwadona-cdk/lib/akwadona-core-stack.ts / akwadona-api-stack.ts     # the infra change — read every hunk
 git diff akwadona-cdk/lambda/_shared/               # crypto.js + throttle.js — the shared changes
 ```
 
@@ -313,10 +317,10 @@ Get-ChildItem akwadona-cdk/lambda -Recurse -Filter throttle.js | Where-Object Fu
 ```powershell
 cd akwadona-cdk
 npx cdk synth 2>&1 | Select-Object -Last 5           # must end without "error TS"
-python -c "import json;print(len(json.load(open('cdk.out/AkwadonaCdkStack.template.json'))['Resources']))"   # expect 496
+foreach ($st in 'AkwadonaCoreStack','AkwadonaApiStack','AkwadonaModulesStack','AkwadonaMonitoringStack') { python -c "import json;print('$st', len(json.load(open('cdk.out/$st.template.json'))['Resources']))" }   # each < 500; API ≈ 300
 ```
 
-If the count is > 500, stop: something else was added since this change set. If `synth` reports a TypeScript error, the only new APIs used are `aws-cloudwatch`, `aws-cloudwatch-actions`, `aws-sns`, `CfnStage.defaultRouteSettings`, `Mfa.OPTIONAL`, `mfaSecondFactor` — all present in `aws-cdk-lib@2.244.0`.
+If any stack is > 500, stop. (Before ADR-013 the single stack sat at 496; after the split the API stack is ≈ 300.) If `synth` reports a TypeScript error, the only new APIs used are `aws-cloudwatch`, `aws-cloudwatch-actions`, `aws-sns`, `CfnStage.defaultRouteSettings`, `Mfa.OPTIONAL`, `mfaSecondFactor` — all present in `aws-cdk-lib@2.244.0`.
 
 #### Step 2 — preview the IAM diff (2 min)
 
@@ -331,7 +335,7 @@ Expect to see: 14 roles losing `dynamodb:PutItem/DeleteItem/BatchWriteItem` and 
 The new pre-token Lambda needs `kms:GenerateMac`, and the read-only Lambdas' new code still works under the old (broader) policy. So deploy the **CDK stack first** (it ships the Lambda code too — `Code.fromAsset` re-zips every changed folder).
 
 ```powershell
-npx cdk deploy AkwadonaCdkStack --require-approval never 2>&1 | Tee-Object -FilePath ..\deploy-2026-10-29.log
+npx cdk deploy --all --require-approval never 2>&1 | Tee-Object -FilePath ..\deploy.log
 ```
 
 Watch for `UPDATE_COMPLETE`. Typical duration 6–9 minutes. If it rolls back, the log names the resource; the likeliest culprit is the IAM `Null` condition syntax or a Lambda asset upload — neither affects live traffic because CloudFormation rolls back atomically.
@@ -340,7 +344,7 @@ Watch for `UPDATE_COMPLETE`. Typical duration 6–9 minutes. If it rolls back, t
 
 ```powershell
 ## 4a. Alarms + topic exist; subscribe yourself
-$topic = aws cloudformation describe-stacks --stack-name AkwadonaCdkStack --query "Stacks[0].Outputs[?OutputKey=='AlarmTopicArn'].OutputValue" --output text
+$topic = aws cloudformation describe-stacks --stack-name AkwadonaMonitoringStack --query "Stacks[0].Outputs[?OutputKey=='AlarmTopicArn'].OutputValue" --output text
 aws sns subscribe --topic-arn $topic --protocol email --notification-endpoint <your e-mail>
 ## → click the confirmation link AWS sends
 
@@ -410,7 +414,7 @@ Nothing in `src/` changed. Skip the frontend deploy.
 Every Lambda has `/aws/lambda/<functionName>`. Retention is **not** set in CDK → defaults to **Never Expire**. **Action: set a 90-day retention in CDK** to control cost + comply with log-minimization.
 
 ```ts
-// Suggested addition to lib/akwadona-cdk-stack.ts
+// Suggested addition to lib/akwadona-core-stack.ts / akwadona-api-stack.ts
 import * as logs from 'aws-cdk-lib/aws-logs';
 new logs.LogRetention(this, `${id}LogRetention`, {
   logGroupName: `/aws/lambda/${f.functionName}`,
@@ -456,10 +460,10 @@ aws cloudwatch get-metric-statistics `
 
 ### 5. Alarms
 
-**Live as of 2026-10-29 (in `lib/akwadona-cdk-stack.ts`):** `akwadona-api-5xx` (any API Gateway 5xx in 5 min) and `akwadona-lambda-errors` (any Lambda error in 5 min), both → SNS topic `akwadona-alarms`. Subscribe once after deploy:
+**Live as of 2026-10-29 (in `lib/akwadona-monitoring-stack.ts`):** `akwadona-api-5xx` (any API Gateway 5xx in 5 min) and `akwadona-lambda-errors` (any Lambda error in 5 min), both → SNS topic `akwadona-alarms`. Subscribe once after deploy:
 
 ```powershell
-aws sns subscribe --topic-arn (aws cloudformation describe-stacks --stack-name AkwadonaCdkStack --query "Stacks[0].Outputs[?OutputKey=='AlarmTopicArn'].OutputValue" --output text) --protocol email --notification-endpoint you@example.com
+aws sns subscribe --topic-arn (aws cloudformation describe-stacks --stack-name AkwadonaMonitoringStack --query "Stacks[0].Outputs[?OutputKey=='AlarmTopicArn'].OutputValue" --output text) --protocol email --notification-endpoint you@example.com
 ```
 
 Only two were added because the stack sits at 496/500 CloudFormation resources. The rest of the baseline below goes into a separate `AkwadonaMonitoringStack` once the split in `AKW-SAD-02` §9 is done:
@@ -479,7 +483,7 @@ Only two were added because the stack sits at 496/500 CloudFormation resources. 
 
 ### 6. CloudTrail
 
-- **Multi-region trail** `akwadona-cloudtrail` (per `lib/akwadona-cdk-stack.ts`).
+- **Multi-region trail** `akwadona-cloudtrail` (per `lib/akwadona-core-stack.ts`).
 - Delivered to `AkwadonaAuditBucket` (Object Lock compliance mode, 7-year retention).
 - Log file validation ON — tamper detection via SHA-256 digests.
 - CloudWatch Logs integration ON (1-year retention).
@@ -534,6 +538,16 @@ After every deploy, in this order:
 2. Functional smoke (AKW-EH-10 §6 — the test plan's "release" subset).
 3. `node scripts/cross-tenant-probe.js` — against a dev stack, or production off-hours with the probe accounts (it writes and deletes probe rows).
 4. Check the two alarms are `OK` in CloudWatch and the SNS subscription is confirmed.
+5. **Before** the deploy, on your machine: `node scripts/sync-shared-helpers.js --check` (no drift) and `node scripts/module-tests/run.js` (`0 failed`). Neither needs AWS.
+6. **Role-name check (R-25).** Tenant keys trust roles whose name contains `ServiceRole`. List them and look for a name that was cut short:
+   ```powershell
+   aws iam list-roles --query "Roles[?starts_with(RoleName,'Akwadona')].RoleName" --output text | % { $_ -split "`t" } | ? { $_ -notmatch 'ServiceRole' }
+   ```
+   Expected output: only non-Lambda roles (custom-resource providers, Cognito SMS role). A Lambda role in the list cannot decrypt — give it a fixed `roleName` in CDK.
+7. Reminder job: `aws logs tail /aws/lambda/akwadona-notifications --since 20m` shows a `reminder job done { tenants, due, emailed, failed }` line every 15 minutes.
+8. **Staff groups.** New modules use these Cognito groups (created by `AkwadonaCoreStack`): `Nurses`, `Reception`, `LabTechs`, `Radiologists`, `Billing`, `HR`, `Stores`. A user in none of them sees only the shared pages. Add a user to a group in the Admin panel or with `aws cognito-idp admin-add-user-to-group --user-pool-id <pool> --username <email> --group-name Stores`.
+10. **Patient portal.** After a rebuild, `recover.ps1` writes the new `PatientClientId` stack output into `src/app/services/portal-config.ts`; build and upload the site after that. Check: open `https://<hospital>.akwadona.com/portal` and sign in with a test patient invited from `/portal-accounts`. The patient pool `akwadona-patient-pool` is **retained** when the stacks are deleted (it holds patients' sign-ins); `teardown.ps1` deletes it explicitly. Before the first real patient, switch its e-mail to SES (R-34).
+9. **Billing settings** are environment values of `akwadona-billing` in `lib/akwadona-modules-stack.ts`: `BILLING_CURRENCY` (QAR), `BILLING_DUE_DAYS` (30), `BILLING_REFUND_ADMIN_LIMIT` (1000). Changing one is a redeploy of the Modules stack.
 
 ## 6. Backup, disaster recovery, and full rebuild
 
@@ -628,6 +642,8 @@ Takes ~5–8 minutes.
 Akwadona inherits the same hygiene. The cost saving is small (a hospital SaaS at our scale costs <$50/month live), but the operational discipline is what matters.
 
 ## 7. E-mail (SES) configuration
+
+> **Appointment reminders (since 2026-11-20).** `akwadona-notifications` sends reminders from `noreply@akwadona.com` through SES. Two things must be true or every reminder is logged `failed`: (1) the `akwadona.com` identity below is verified in the same region as the Lambda; (2) the account is **out of the SES sandbox** — in the sandbox SES only delivers to addresses you verified yourself. Request production access in the SES console → *Account dashboard* → *Request production access* (free; AWS answers in about a day). Check: `aws sesv2 get-account --query "ProductionAccessEnabled"` → `true`.
 
 ### The 4 components
 

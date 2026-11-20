@@ -6,6 +6,7 @@ import { AppMenuitem } from './app.menuitem';
 import { AuthService } from '@/services/auth.service';
 import { TenantService } from '@/services/tenant.service';
 import { TranslateService } from '@ngx-translate/core';
+import { MODULE_PAGES } from '@/modules/module-registry';
 
 @Component({
     selector: '[app-menu]',
@@ -71,6 +72,12 @@ export class AppMenu implements OnInit {
         );
     }
 
+    private moduleItems(): MenuItem[] {
+        const role = this.auth.current.role;
+        const items = MODULE_PAGES.filter((m) => m.roles.includes(role)).map((m) => ({ label: this.tr(m.menuKey), icon: m.icon, routerLink: ['/' + m.path] }));
+        return items.length ? [{ separator: true }, ...items] : [];
+    }
+
     private buildModel(isAdmin: boolean, isDoctor: boolean, isDeveloper: boolean, isPharmacist: boolean) {
 
         // ── Step 7g — Operator menu (platform admin only, no tenant nav) ──
@@ -133,16 +140,20 @@ export class AppMenu implements OnInit {
             { label: this.tr('menu.bloodBank'),     icon: 'pi pi-heart-fill',     routerLink: ['/blood-bank'] }
         ];
 
+        // Module-kit pages (outpatient, inpatient, laboratory, billing, …) come from one registry,
+        // filtered by the user's role — the same list the router uses.
+        const modules = this.moduleItems();
         if (isAdmin) {
-            this.model = [...sharedItems, ...adminOnlyItems];
+            this.model = [...sharedItems, ...adminOnlyItems, ...modules];
         } else if (isDoctor) {
-            this.model = [...sharedItems, ...doctorOnlyItems];
+            this.model = [...sharedItems, ...doctorOnlyItems, ...modules];
         } else if (isDeveloper) {
-            this.model = [...developerItems];
+            this.model = [...developerItems, ...modules];
         } else if (isPharmacist) {
-            this.model = [...sharedItems, ...pharmacistItems];
+            this.model = [...sharedItems, ...pharmacistItems, ...modules];
         } else {
-            this.model = [...sharedItems];
+            // Nurses, front desk, laboratory, radiology, billing, stores, HR: the shared pages plus their modules.
+            this.model = [...sharedItems, ...modules];
         }
     }
 }

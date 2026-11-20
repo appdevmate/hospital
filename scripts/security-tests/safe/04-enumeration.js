@@ -32,7 +32,7 @@ module.exports = async function run(ctx) {
         const probes = [
             ['/patients/PATIENT%23' + ghost], ['/doctors/DOCTOR%23' + ghost], ['/patients/PATIENT%23' + ghost + '/payments/' + ghost],
             ['/surgeries/' + ghost], ['/examinations/' + ghost], ['/appointments/' + ghost],
-            ['/pharmacy/prescriptions/' + ghost], ['/bloodbank/donors/' + ghost], ['/bloodbank/requests/' + ghost], ['/scribe/sessions/' + ghost]
+            ['/pharmacy/prescriptions/' + ghost], ['/bloodbank/donors/' + ghost], ['/bloodbank/requests/' + ghost], ['/scribe/sessions/' + ghost], ['/outpatient/referrals/' + ghost], ['/outpatient/waiting-list/' + ghost], ['/outpatient/follow-ups/' + ghost], ['/outpatient/doctor-leave/' + ghost], ['/inpatient/admissions/' + ghost], ['/inpatient/beds/' + ghost], ['/nursing/vitals/' + ghost], ['/nursing/mar/' + ghost], ['/emergency/visits/' + ghost], ['/surgery/cases/' + ghost], ['/laboratory/orders/' + ghost], ['/radiology/orders/' + ghost], ['/billing/invoices/' + ghost], ['/insurance/claims/' + ghost], ['/insurance/policies/' + ghost], ['/inventory/items/' + ghost], ['/inventory/purchase-orders/' + ghost], ['/forms/signed/' + ghost], ['/forms/check/' + ghost], ['/hr/staff/' + ghost], ['/hr/leave/' + ghost], ['/portal-admin/accounts/' + ghost]
         ];
         for (const [path] of probes) {
             const res = await get(`${ctx.apiBase}${path}`, { headers: tok });

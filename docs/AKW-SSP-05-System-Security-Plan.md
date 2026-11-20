@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-SSP-05 |
 | **Document type** | System Security Plan — NIST SP 800-18 structure; control families aligned to NIST SP 800-53 / HIPAA Security Rule |
-| **Version** | 1.1 |
+| **Version** | 1.7 |
 | **Status** | Approved |
 | **Classification** | Confidential — Internal; auditor copy on request |
 | **Owner** | Security Officer |
@@ -19,6 +19,12 @@
 | **Version** | **Date** | **Author** | **Change** |
 | 1.0 | 2026-10-30 | Platform team | Consolidated into the enterprise document set; identifiers and control statements verified against the 2026-10-29 code |
 | 1.1 | 2026-10-31 | Platform team | Added "This document answers" and "Abbreviations used in this document" blocks after document control |
+| 1.2 | 2026-11-09 | Platform team | ADR-013 stack split (Core / API / Monitoring); new post-rebuild identifiers; DNS corrected to Route 53 |
+| 1.3 | 2026-11-20 | Platform team | Four stacks; §8 adds the module-kit unit tests and the new routes in the attack suite |
+| 1.4 | 2026-11-20 | Platform team | §8: unit-test count and the batch 2 routes in the attack suite |
+| 1.5 | 2026-11-20 | Platform team | §8: 504 unit checks; concurrency, replay, card-number and field-redaction tests; batch 3 routes |
+| 1.6 | 2026-11-21 | Platform team | Patient portal controls (ADR-019); 631 unit checks; batch 4 routes in the attack suite |
+| 1.7 | 2026-11-21 | Platform team | Replay memory per hospital and encrypted in all Lambdas (R-30 closed); 654 unit checks; cross-tenant replay probe |
 
 ## This document answers
 
@@ -131,7 +137,7 @@
 | Operational status | Production — two tenants |
 | Information type | ePHI (electronic Protected Health Information), PII of staff, operational metadata |
 | Impact level (FIPS 199 style) | Confidentiality **High**, Integrity **High**, Availability **Moderate** |
-| Environment | AWS account `483176634665`, region `us-east-1`; single CloudFormation stack `AkwadonaCdkStack` |
+| Environment | AWS account `483176634665`, region `us-east-1`; four CloudFormation stacks (`AkwadonaCoreStack`, `AkwadonaApiStack`, `AkwadonaModulesStack`, `AkwadonaMonitoringStack`) |
 
 ## 2. System boundary and environment
 
@@ -151,7 +157,7 @@ Each control: **Implementation** (what is actually in place, with the code or co
 
 | ID | Control | Implementation | Status |
 |---|---|---|---|
-| AC-1 | Authentication on every API route | API Gateway `HttpJwtAuthorizer` on all ~70 routes; no unauthenticated route exists (`lib/akwadona-cdk-stack.ts` `route()` helper) | Implemented |
+| AC-1 | Authentication on every API route | API Gateway `HttpJwtAuthorizer` on all ~70 routes; no unauthenticated route exists (`lib/akwadona-api-stack.ts` `route()` helper) | Implemented |
 | AC-2 | Role-based authorisation | Cognito groups → gates in each Lambda (`isAdmin`, `role === 'operator'`, `requireAdminOrOperator`, `FOLDER_ACCESS`) — matrix in AKW-FS-03 §2 | Implemented |
 | AC-3 | Tenant isolation | `tenantId` from verified JWT only; every list is a Query on `tenant-entityType-index`; single-item reads compare `tenantId` and return 404 | Implemented |
 | AC-4 | Least privilege — Lambda to data | 14 read-only Lambdas: `grantReadData` + `UpdateItem` scoped to `THROTTLE#*`; 25 mutating: read/write (2026-10-29) | Implemented |
@@ -210,7 +216,7 @@ Each control: **Implementation** (what is actually in place, with the code or co
 
 | ID | Control | Implementation | Status |
 |---|---|---|---|
-| CM-1 | Infrastructure as code | Single CDK stack in Git; every change is a reviewable diff | Implemented |
+| CM-1 | Infrastructure as code | Three CDK stacks (Core / API / Monitoring) in Git; every change is a reviewable diff | Implemented |
 | CM-2 | Change procedure | AKW-OPS-08 §3 (synth → resource count → diff → deploy → verify); checklists in AKW-EH-10 §5 | Implemented |
 | CM-3 | Shared-code consistency | Copied helpers verified by hash before deploy | Implemented (manual) |
 | CM-4 | Baseline hardening | `BlockPublicAccess.BLOCK_ALL` on every bucket; OAC-only CloudFront origin; deletion protection on the table; `RETAIN` on stateful resources | Implemented |
@@ -263,7 +269,7 @@ This is the same architecture used by Athenahealth, Particle Health, and Redox.
 | `tiryaq` | `T_2572fc71` | `alias/akwadona-tenant-tiryaq` | `11b1386b-...` |
 | `alshifaa` | `T_a4b8aef9` | `alias/akwadona-tenant-alshifaa` | `c1c1657b-...` |
 
-Keys live in the Akwadona AWS account (`483176634665`) in `us-east-1`. They were created via AWS Console wizard with the standard policy in `akwadona-cdk-stack.ts` (see `tenantKeys` constant).
+Keys live in the Akwadona AWS account (`483176634665`) in `us-east-1`. They were created via AWS Console wizard with the standard policy in `akwadona-api-stack.ts` (see `tenantKeys` constant).
 
 ##### Envelope encryption
 
@@ -318,13 +324,13 @@ Frontend never sees ciphertext — the app reads plaintext via Lambda decrypt + 
 
 #### Who can decrypt — the zero-knowledge claim
 
-The per-tenant key policy (`akwadona-cdk/lib/akwadona-cdk-stack.ts`, KMS console) grants:
+The per-tenant key policy (`akwadona-cdk/lib/akwadona-core-stack.ts`, KMS console) grants:
 
 | Principal | Encrypt | Decrypt | Notes |
 |---|---|---|---|
 | **Root account** (`arn:aws:iam::483176634665:root`) | ✓ | ✓ | Standard AWS recommendation for emergencies. Logged in CloudTrail. |
 | **`hospital-deploy-user`** | ✗ | ✗ | Can manage the key (enable / disable / tag / schedule delete) but cannot use it. |
-| **Lambda execution roles** matching `AkwadonaCdkStack-*ServiceRole*` | ✓ | ✓ | The only path used by live traffic. |
+| **Lambda execution roles** matching `AkwadonaApiStack-*ServiceRole*` / `AkwadonaCoreStack-*ServiceRole*` | ✓ | ✓ | The only path used by live traffic. |
 | Any future operator-console role | ✗ | ✗ | Step 7 by design — operator console reads only metadata and aggregates. |
 | Any other IAM user / role in this account | ✗ | ✗ | No statement matches them. |
 
@@ -381,7 +387,7 @@ Manual emergency rotation: create a new CMK, update the `tenantKeys` map in CDK,
 2. Alias: `akwadona-tenant-<slug>` → tags Product/Akwadona, Tenant/`<slug>`, TenantId/`T_<id>`.
 3. Apply the standard key policy template (root admin + deploy user management + Lambda role usage condition).
 4. Note the ARN.
-5. Edit `akwadona-cdk/lib/akwadona-cdk-stack.ts` → add new `tenantId → ARN` to `tenantKeys` map.
+5. Edit `akwadona-cdk/lib/akwadona-api-stack.ts` → add new `tenantId → ARN` to `tenantKeys` map.
 6. Edit `scripts/backfill-encrypt-phi.js` → add new entry to `TENANT_KEYS` map (same as CDK).
 7. Edit `src/app/services/tenant.service.ts` → add new slug → tenantId mapping.
 8. `cd akwadona-cdk && npx cdk deploy --require-approval never`
@@ -464,7 +470,7 @@ Run these and screenshot for the compliance binder:
 2. **Console** → KMS → Customer managed keys → click `alias/akwadona-tenant-tiryaq` → Key policy → confirm no human principal has Encrypt or Decrypt.
 3. **Run** `aws kms generate-data-key --key-id arn:aws:kms:us-east-1:483176634665:key/11b1386b-51c2-41ab-b5ba-aa6eb9a0e8a6 --key-spec AES_256 --region us-east-1` as `hospital-deploy-user` → expect `AccessDeniedException` → save the output as Exhibit A in the compliance binder.
 4. **App** → sign in → patients list shows readable names → confirms Lambda decryption works end-to-end.
-5. **CloudTrail** → search Decrypt events → all rows show the principal as a `AkwadonaCdkStack-*ServiceRole*` ARN → no human in the list.
+5. **CloudTrail** → search Decrypt events → all rows show the principal as an `AkwadonaApiStack-*ServiceRole*` (or `AkwadonaCoreStack-*` for the pre-token Lambda) ARN → no human in the list.
 
 ---
 
@@ -678,7 +684,7 @@ For every new tenant onboarding (in addition to the Step 2 + Step 3 steps):
 2. Alias: `akwadona-tenant-<slug>-hmac`.
 3. Tags: `Product=Akwadona`, `Tenant=<slug>`, `TenantId=T_<id>`, `Purpose=HmacSearchFields`.
 4. Apply the standard HMAC key policy (root admin + deploy user management + Lambda role usage).
-5. Add the new tenantId → HMAC key ARN to `tenantHmacKeys` in `akwadona-cdk-stack.ts`.
+5. Add the new tenantId → HMAC key ARN to `tenantHmacKeys` in `akwadona-api-stack.ts`.
 6. Add the same entry to `scripts/backfill-hash-search-fields.js` `TENANT_HMAC_KEYS`.
 7. `cd akwadona-cdk && npx cdk deploy --require-approval never`.
 
@@ -906,6 +912,10 @@ dependencies. Two sets:
 
 `run-all.js` refuses to start unless `API_BASE` is set to a non-production API
 and the acknowledgement flag is passed.
+
+A third set needs no AWS at all: **`node scripts/module-tests/run.js`** runs the module kit and each kit module against in-memory stand-ins for DynamoDB, KMS and SES (654 checks across fifteen modules and the replay helper as of 2026-11-21). It proves, per module: role gates, operator refusal, another hospital's id → 404 on read / update / delete / action, mass-assignment guard (unknown fields and `tenantId` in the body are dropped), workflow cannot be skipped, PHI is ciphertext at rest, recipient e-mail is stored only as an HMAC, reminder is sent at most once, announcement links cannot point outside the app, two simultaneous admissions cannot take one bed, a closed clinical record (discharge, operation note, given dose, verified lab result, signed radiology report) cannot be rewritten, two simultaneous payments cannot over-pay an invoice, two simultaneous stock issues cannot take the shelf below zero, a replayed payment request is taken once, a card number typed as a reference is refused, a result cannot be verified by the person who entered it, the front desk does not receive clinical text on imaging orders, and the remembered idempotent answer is ciphertext. For the patient portal: a staff token is refused on the patient door and a patient token on the staff door, a token of another pool or an access token is refused, a patient never receives another patient's appointments, results, bills or forms, a form id of another patient answers like a missing one, a switched-off account is refused at once, unverified and unacknowledged critical results are not shown, and a signed form's fingerprint detects any later change. For the older Lambdas: one hospital cannot read another hospital's remembered answer with the same request id, and that answer is stored encrypted or not at all (R-30). The destructive suite (`10-cross-tenant-crud`) repeats this check against a live dev stack. Run it before every deploy (AKW-OPS-08 §5).
+
+The module-kit routes (`/outpatient/*`, `/notifications/*`, `/inpatient/*`, `/nursing/*`, `/emergency/*`, `/surgery/*`, `/laboratory/*`, `/radiology/*`, `/billing/*`, `/insurance/*`, `/inventory/*`, `/forms/*`, `/hr/*`, `/reports/*`, `/portal-admin/*`, `/portal/*`) are in `safe/02` (unauthenticated → 401), `safe/04` (enumeration → identical 404) and `destructive/10` (cross-tenant create / read / update / delete).
 
 #### What each file attacks
 

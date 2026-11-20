@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-DR-00 |
 | **Document type** | Document Register and Control Record (master index of the documentation set) |
-| **Version** | 1.1 |
+| **Version** | 1.6 |
 | **Status** | Approved |
 | **Classification** | Internal |
 | **Owner** | Founder |
@@ -16,6 +16,11 @@
 | **Version** | **Date** | **Author** | **Change** |
 | 1.0 | 2026-10-30 | Platform team | Replaced 42 loosely numbered files with a 14-document enterprise set; originals archived |
 | 1.1 | 2026-10-31 | Platform team | Added "This document answers" and "Abbreviations used in this document" blocks after document control |
+| 1.2 | 2026-11-20 | Platform team | Register versions refreshed after module batch 1; ADR count 17 |
+| 1.3 | 2026-11-20 | Platform team | Register versions refreshed after module batch 2 |
+| 1.4 | 2026-11-20 | Platform team | Register versions refreshed after module batch 3; ADR count 18 |
+| 1.5 | 2026-11-21 | Platform team | Register versions refreshed after module batch 4; ADR count 19 |
+| 1.6 | 2026-11-21 | Platform team | Register versions refreshed after the R-30 fix |
 
 ## This document answers
 
@@ -74,19 +79,19 @@ Document IDs follow `AKW-<TYPE>-<NN>`. The type codes are the ones used in enter
 
 | ID | Document | Purpose — read it when you need to… | Primary audience | Classification | Owner | Version | Status |
 |---|---|---|---|---|---|---|---|
-| **AKW-DR-00** | [Document Register](AKW-DR-00-Document-Register.md) | find the right document; check what is current | Everyone | Internal | Founder | 1.0 | Approved |
-| **AKW-SO-01** | [Solution Overview](AKW-SO-01-Solution-Overview.md) | explain the platform in plain English; look up any AWS resource, concept, abbreviation, or law with a console link (Appendix A) | Everyone; prospects under NDA | Internal | Product | 1.0 | Approved |
-| **AKW-SAD-02** | [Solution Architecture Document](AKW-SAD-02-Solution-Architecture-Document.md) | understand how it is built: every resource, request and login lifecycle, data model, encryption, integrations, NFRs, decisions; AWS service reference and Lambda inventory in appendices | Architects, engineers, auditors, technical evaluators | Confidential | Solution Architect | 1.0 | Approved |
-| **AKW-FS-03** | [Functional Specification](AKW-FS-03-Functional-Specification.md) | **answer "what does the system do when…" without reading code** — every module, role, screen, route, business rule, and setting; the system of record | Product, engineers, QA, support | Confidential | Product | 1.0 | Approved |
-| **AKW-ICD-04** | [Interface Control Document](AKW-ICD-04-Interface-Control-Document.md) | call the API: every route, auth, payload shape, status codes | Engineers, integration partners | Confidential | Lead Engineer | 1.0 | Approved |
-| **AKW-SSP-05** | [System Security Plan](AKW-SSP-05-System-Security-Plan.md) | see every security control, how it is implemented, its status, the threat model, the test suite, and the plan of action for gaps | Security Officer, auditors, customer CISOs | Confidential | Security Officer | 1.0 | Approved |
+| **AKW-DR-00** | [Document Register](AKW-DR-00-Document-Register.md) | find the right document; check what is current | Everyone | Internal | Founder | 1.6 | Approved |
+| **AKW-SO-01** | [Solution Overview](AKW-SO-01-Solution-Overview.md) | explain the platform in plain English; look up any AWS resource, concept, abbreviation, or law with a console link (Appendix A) | Everyone; prospects under NDA | Internal | Product | 1.3 | Approved |
+| **AKW-SAD-02** | [Solution Architecture Document](AKW-SAD-02-Solution-Architecture-Document.md) | understand how it is built: every resource, request and login lifecycle, data model, encryption, integrations, NFRs, decisions; AWS service reference and Lambda inventory in appendices | Architects, engineers, auditors, technical evaluators | Confidential | Solution Architect | 1.6 | Approved |
+| **AKW-FS-03** | [Functional Specification](AKW-FS-03-Functional-Specification.md) | **answer "what does the system do when…" without reading code** — every module, role, screen, route, business rule, and setting; the system of record | Product, engineers, QA, support | Confidential | Product | 1.7 | Approved |
+| **AKW-ICD-04** | [Interface Control Document](AKW-ICD-04-Interface-Control-Document.md) | call the API: every route, auth, payload shape, status codes | Engineers, integration partners | Confidential | Lead Engineer | 1.6 | Approved |
+| **AKW-SSP-05** | [System Security Plan](AKW-SSP-05-System-Security-Plan.md) | see every security control, how it is implemented, its status, the threat model, the test suite, and the plan of action for gaps | Security Officer, auditors, customer CISOs | Confidential | Security Officer | 1.7 | Approved |
 | **AKW-CCM-06** | [Compliance Controls Matrix](AKW-CCM-06-Compliance-Controls-Matrix.md) | map HIPAA, Qatar PDPPL, and GDPR requirements to controls and evidence; the DPIA | DPO, auditors, customer DPOs | Confidential | DPO | 1.0 | Approved |
 | **AKW-LGL-07** | [Legal Agreement Templates](AKW-LGL-07-Legal-Agreement-Templates.md) | sign a customer: Business Associate Agreement (HIPAA) and Data Processing Agreement (GDPR) | Founder, counsel, customers | Confidential | Founder | 1.0 | Approved |
-| **AKW-OPS-08** | [Operations Runbook](AKW-OPS-08-Operations-Runbook.md) | deploy, hot-patch, roll back, monitor, rebuild after disaster, configure e-mail; includes the pending 2026-10-29 deploy checklist | Operations, on-call | Confidential | Operations | 1.0 | Approved |
+| **AKW-OPS-08** | [Operations Runbook](AKW-OPS-08-Operations-Runbook.md) | deploy, hot-patch, roll back, monitor, rebuild after disaster, configure e-mail; includes the pending 2026-10-29 deploy checklist | Operations, on-call | Confidential | Operations | 1.5 | Approved |
 | **AKW-IRP-09** | [Incident Response Plan](AKW-IRP-09-Incident-Response-Plan.md) | handle an outage or a suspected breach: severity, containment commands, communications, regulatory clocks, post-mortem | On-call, Security Officer, DPO | Confidential | Security Officer | 1.0 | Approved |
-| **AKW-EH-10** | [Engineering Handbook](AKW-EH-10-Engineering-Handbook.md) | join the team, learn the system in six weeks, follow the coding standard, use the change checklists, run the test plan | Engineers | Internal | Lead Engineer | 1.0 | Approved |
-| **AKW-ADR-11** | [Architecture Decision Log](AKW-ADR-11-Architecture-Decision-Log.md) | know why something is the way it is: 16 decision records, 3 migration records, change log | Architects, engineers | Internal | Solution Architect | 1.0 | Approved |
-| **AKW-RR-12** | [Risk, Debt and Backlog Register](AKW-RR-12-Risk-and-Debt-Register.md) | see every open risk with score, owner, and date; technical debt; product backlog | Founder, engineers | Internal | Founder | 1.0 | Approved |
+| **AKW-EH-10** | [Engineering Handbook](AKW-EH-10-Engineering-Handbook.md) | join the team, learn the system in six weeks, follow the coding standard, use the change checklists, run the test plan | Engineers | Internal | Lead Engineer | 1.7 | Approved |
+| **AKW-ADR-11** | [Architecture Decision Log](AKW-ADR-11-Architecture-Decision-Log.md) | know why something is the way it is: 19 decision records, 3 migration records, change log | Architects, engineers | Internal | Solution Architect | 1.5 | Approved |
+| **AKW-RR-12** | [Risk, Debt and Backlog Register](AKW-RR-12-Risk-and-Debt-Register.md) | see every open risk with score, owner, and date; technical debt; product backlog | Founder, engineers | Internal | Founder | 1.7 | Approved |
 | **AKW-SEP-13** | [Sales Enablement Playbook](AKW-SEP-13-Sales-Enablement-Playbook.md) | sell honestly: ICP, differentiators with proof, objections, RFP library, demo script | Sales, marketing | Internal | Commercial | 1.0 | Approved |
 
 Supporting material: `images/` (encryption diagrams referenced from AKW-SO-01 Appendix A), `../skills/` (machine-readable rules that mirror AKW-EH-10 §4), `../scripts/security-tests/README.md` (mirrored in AKW-SSP-05 §8), `archive/` (the 42 pre-consolidation files, read-only).

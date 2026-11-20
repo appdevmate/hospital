@@ -11,6 +11,7 @@ import { ConsultationFormComponent } from '@/components/consultation/consultatio
 import { AdminPanelComponent } from '@/components/admin-panel/admin-panel';
 import { PharmacyComponent } from '@/components/pharmacy/pharmacy';
 import { operatorGuard } from './app/guards/operator.guard';
+import { MODULE_PAGES } from '@/modules/module-registry';
 
 const PATIENTS_ROLES: UserRole[] = ['admin', 'developer', 'doctor'];
 const ADMIN_ROLES: UserRole[] = ['admin', 'developer'];
@@ -69,6 +70,15 @@ export const appRoutes: Routes = [
                 loadComponent: () => import('@/components/blood-bank/blood-bank').then((m) => m.BloodBankComponent)
             },
 
+            // Module-kit modules (ADR-017): one generic page, one config object per module.
+            // The list lives in src/app/modules/module-registry.ts (also used by the side menu).
+            ...MODULE_PAGES.map((m) => ({
+                path: m.path,
+                data: { breadcrumb: m.menuKey, moduleConfig: m.config },
+                canActivate: [roleGuard(m.roles)],
+                loadComponent: m.load ?? (() => import('@/components/module-page/module-page').then((c) => c.ModulePageComponent))
+            })),
+
             // ScribeFirst Phase 1 — voice scribe
             {
                 path: 'voice-scribe',
@@ -108,6 +118,8 @@ export const appRoutes: Routes = [
     // Phase 1 / Step 102 - custom Arabic-aware sign-in page. PUBLIC route
     // (no authGuard) and outside AppLayout so the sign-in screen renders
     // chromeless without the topbar/menu shell.
+    // Patient portal (AKW-FS-03 §16a): outside the staff layout and the staff sign-in. It has its own sign-in against the patient user pool.
+    { path: 'portal', loadComponent: () => import('@/components/portal/portal').then((c) => c.PortalComponent) },
     { path: 'login', loadComponent: () => import('@/components/auth/login/login.component').then((c) => c.LoginComponent) },
     // Phase 2 / Step 103 - custom forgot-password flow.
     { path: 'forgot-password', loadComponent: () => import('@/components/auth/forgot-password/forgot-password.component').then((c) => c.ForgotPasswordComponent) },

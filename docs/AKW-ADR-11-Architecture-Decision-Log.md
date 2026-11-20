@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-ADR-11 |
 | **Document type** | Architecture Decision Records (ADR) + migration records + change log |
-| **Version** | 1.1 |
+| **Version** | 1.5 |
 | **Status** | Approved |
 | **Classification** | Internal |
 | **Owner** | Solution Architect |
@@ -19,6 +19,10 @@
 | **Version** | **Date** | **Author** | **Change** |
 | 1.0 | 2026-10-30 | Platform team | Consolidated into the enterprise document set |
 | 1.1 | 2026-10-31 | Platform team | Added "This document answers" and "Abbreviations used in this document" blocks after document control |
+| 1.2 | 2026-11-09 | Platform team | ADR-013 stack split (Core / API / Monitoring); new post-rebuild identifiers; DNS corrected to Route 53 |
+| 1.3 | 2026-11-20 | Platform team | ADR-017 (module kit + fourth stack `AkwadonaModulesStack`); ADR-006 note: helper sync is now auto-discovered |
+| 1.4 | 2026-11-20 | Platform team | ADR-018 (revision counter on every module-kit row) |
+| 1.5 | 2026-11-21 | Platform team | ADR-019 (separate patient user pool and a second JWT authorizer) |
 
 ## This document answers
 
@@ -103,10 +107,10 @@
 **Status:** Accepted (inception). **Decision:** No EC2, no containers, no relational database. **Consequences:** No servers to patch; pay per request; scale to ~5,000 concurrent users per region without re-architecture. Cold starts (~400 ms at 512 MB) are the latency tax.
 
 ### ADR-005 — One CloudFormation stack
-**Status:** Accepted (inception); **Superseded by ADR-013 (planned)**. **Decision:** Everything in `AkwadonaCdkStack`. **Consequences:** Simplest deploy. Hit the 500-resource ceiling (496 today): catch-all routes and one shared managed policy were needed; alarms were deferred for a year.
+**Status:** **Superseded by ADR-013 (2026-11-09)**. **Decision:** Everything in `AkwadonaCdkStack`. **Consequences:** Simplest deploy. Hit the 500-resource ceiling (496 today): catch-all routes and one shared managed policy were needed; alarms were deferred for a year.
 
 ### ADR-006 — Shared Lambda code is copied, not layered or imported
-**Status:** Accepted (Step 2g). **Context:** `require('../_shared')` fails at runtime because each Lambda zips one folder; Lambda Layers would each be a CFN resource. **Decision:** Copy `crypto.js`, `throttle.js`, `plan-defaults.js` into each folder; verify by hash. **Consequences:** 17 + 40 copies to keep identical (`scripts/sync-shared-helpers.js`); zero layer resources.
+**Status:** Accepted (Step 2g). **Context:** `require('../_shared')` fails at runtime because each Lambda zips one folder; Lambda Layers would each be a CFN resource. **Decision:** Copy `crypto.js`, `throttle.js`, `plan-defaults.js` into each folder; verify by hash. **Consequences:** 18 + 42 copies to keep identical; zero layer resources. `scripts/sync-shared-helpers.js` (rewritten 2026-11-20) copies each master into every folder that already has a file of that name; `--check` reports drift.
 
 ### ADR-007 — Custom Angular login instead of Cognito Hosted UI
 **Status:** Accepted (Step 7). **Context:** Branding, six languages, RTL, tenant logo — none possible on the hosted page. **Decision:** The app calls `InitiateAuth` directly and handles `NEW_PASSWORD_REQUIRED` / `SOFTWARE_TOKEN_MFA` challenges itself. **Consequences:** Full UX control; the app owns the challenge state machine; `auth.akwadona.com` remains for token refresh.
@@ -126,8 +130,8 @@
 ### ADR-012 — Per-row data-encryption keys (DEK)
 **Status:** Accepted (Step 3); **under review**. **Context:** Per-row DEK gives per-row rotation and fine-grained erasure. **Decision:** One `GenerateDataKey` per row at write; wrapped DEK stored on the row. **Consequences:** Listing N rows costs N `kms:Decrypt` on a cold container. Mitigated 2026-10-29 by a DEK cache and a concurrency cap. **Proposed supersession:** per-tenant DEK with per-field IV (`_kms_v: 2`) — makes lists O(page); needs a backfill. Tracked as R-02.
 
-### ADR-013 — Split the stack into Core / API / Monitoring (PLANNED)
-**Status:** Proposed. **Context:** 496/500 resources blocks alarms, WAF re-enable, scheduled probes, CSP policy. **Decision (proposed):** `AkwadonaCoreStack` (table, keys, Cognito, buckets), `AkwadonaApiStack` (Lambdas, routes), `AkwadonaMonitoringStack` (alarms, EventBridge, WAF association) with `Fn.importValue` references. **Consequences:** Three deploys instead of one; unblocks every item in R-05/06/07/13.
+### ADR-013 — Split the stack into Core / API / Monitoring
+**Status:** **Accepted and implemented 2026-11-09.** **Context:** 496/500 resources blocks alarms, WAF re-enable, scheduled probes, CSP policy. **Decision:** `AkwadonaCoreStack` (KMS keys, S3 buckets, CloudTrail, DynamoDB table + GSIs, Cognito pool/client/groups, pre-token Lambda + warmer, seed and users custom resources, ACM import, CloudFront distribution), `AkwadonaApiStack` (fn factory, 39 Lambdas, IAM incl. operator DENYs, HTTP API, authorizer, CORS, stage throttle, routes), `AkwadonaMonitoringStack` (SNS topic, 5 alarms: API 5xx, Lambda errors, DynamoDB throttles, pre-token p99 > 4 s, API 4xx spike). Props are passed as CDK constructs; CDK emits CloudFormation exports/imports. `bin/akwadona-cdk.ts` wires them; `cdk deploy --all` / `cdk destroy --all` order them. The per-tenant KMS key-policy template in the operator wizard now whitelists `AkwadonaApiStack-*ServiceRole*` and `AkwadonaCoreStack-*ServiceRole*` (pre-token needs `GenerateMac`) and excludes `AkwadonaApiStack-*Operator*`; the legacy `AkwadonaCdkStack-*` patterns are kept for keys created before the split. **Consequences:** Three deploys instead of one (scripted); a Core export cannot be removed while API imports it; the 500-ceiling pressure moved from 496/500 to roughly 300 in the API stack. Implemented while the platform was torn down, so no live migration was needed. Unblocks R-05 (WAF), R-06 (scheduled probe), R-07 (CSP), R-13 (Config/GuardDuty).
 
 ### ADR-014 — Encrypted-field filtering and sorting happen after decryption, in memory
 **Status:** Accepted (2026-10-29). **Context:** `contains(#name, :v)` on ciphertext never matched — name search and DOB filters were silently broken. **Decision:** Query the tenant GSI with plaintext predicates only; decrypt; filter and sort in memory; offset-paginate; 20,000-row safety ceiling. **Consequences:** Correct results; O(tenant rows) for sorted/searched lists until ADR-012 is superseded.
@@ -138,6 +142,15 @@
 ### ADR-016 — Operator key-deletion rights scoped by tag and denied for live tenants
 **Status:** Accepted (2026-10-29). **Context:** The protective DENY was behind a condition that never ran; the operator role could schedule deletion of any key. **Decision:** `ScheduleKeyDeletion` allowed only where `aws:ResourceTag/akwadona:tenantId` exists; explicit DENY for `PROTECTED_TENANT_IDS`. **Consequences:** Wizard rollback still works for a failed onboarding; live tenants and platform keys are unreachable.
 
+
+### ADR-017 — Module kit and a fourth stack for modules added after November 2026
+**Status:** **Accepted and implemented 2026-11-20.** **Context:** Sixteen hospital modules were missing or partial (outpatient, inpatient, nursing, laboratory, radiology, billing, insurance, …). Written the old way, each would be 600–1,000 lines of hand-made routing, validation, encryption, audit and tenant checks — sixteen chances to forget one rule — and about 13 CloudFormation resources each, while `AkwadonaApiStack` already holds 441 of 500. **Decision:** (1) One engine, `lambda/_shared/module-kit.js`: a module is a declarative definition (fields, encrypted fields, required, allowed values, status workflow, roles, row scope, actions) and the engine supplies tenant-from-JWT, throttle, whitelist, validation, envelope encryption, 404 isolation, soft delete, audit, idempotency. (2) One Lambda per module behind one path `/<module>/{proxy+}` with four explicit methods (not `ANY` — the preflight would hit the JWT authorizer). (3) A fourth stack, `AkwadonaModulesStack`, owns these Lambdas and attaches their routes to the existing HTTP API and JWT authorizer. Role names are fixed (`AkwadonaModulesStack-<module>-ServiceRole`) so the tenant key-policy pattern `AkwadonaModulesStack-*ServiceRole*` always matches. (4) On the screen side, one generic page driven by a config object per module. **Consequences:** A new module is ~150 lines of definition plus ~150 lines of screen config; security rules are written once and tested once (`scripts/module-tests/`). The engine is a single point of failure — a bug in it is a bug in every module, so it is the most-tested file in the repository. Lists are capped at 5,000 rows per entity per tenant and filter in memory (same trade-off as ADR-014). Modules that need unusual behaviour use the kit's `custom` routes, `beforeCreate` / `beforeUpdate` hooks, or stay hand-written. **Alternatives rejected:** true microservices (separate table/API per module — cost and operational load without a team to own each); one giant "modules" Lambda (blast radius, cold start); adding to `AkwadonaApiStack` (resource ceiling).
+
+### ADR-018 — Optimistic concurrency (a revision counter) on every module-kit row
+**Status:** **Accepted and implemented 2026-11-20.** **Context:** The module kit read a row, changed it in memory and wrote the whole row back. Two people working on one record at the same moment (two cashiers on one invoice; a ward clerk editing a bed while an admission takes it) could each pass their checks and the later write silently erased the earlier one — for money and beds that is not acceptable. **Decision:** Every row carries `rev`. A full-row write (`putEntity`) succeeds only if `rev` is still the value that was read, and then increments it; the atomic helper for plain attributes (`setPlain`) increments it too. A workflow button passes the exact row its handler judged, so a stale decision is refused. The loser gets 409 "changed by someone else — reload". Where a handler has already reserved something (bed, stock) it registers an undo that runs if the row write is refused. Workflow buttons also honour `X-Client-Request-Id`, and the remembered answer is stored encrypted. **Consequences:** No lost updates inside one row; an over-payment or a double bed assignment through a race is not possible. Users occasionally see "reload and try again" — rare at hospital scale. Still not covered: invariants that span **several** rows (theatre overlap — R-27; stock + purchase order — mitigated by undo) — those need DynamoDB transactions. **Alternatives rejected:** pessimistic locks (lock rows, expiry, clean-up — more moving parts than the problem deserves); DynamoDB transactions everywhere (cost and a 100-item limit; kept for the multi-row cases when they are tackled).
+
+### ADR-019 — Patients sign in to a separate user pool, through a separate door
+**Status:** **Accepted and implemented 2026-11-21.** **Context:** The patient portal lets people outside the hospital read medical data. If patients were users of the staff pool, one mistake — a missing group check, a pre-token rule, a route without a role gate — would let a patient token reach staff routes and see other patients. **Decision:** (1) A second Cognito pool, `akwadona-patient-pool`: no self sign-up, e-mail sign-in, 12-character passwords, optional authenticator app; identity in two **immutable** custom attributes (`tenantId`, `patientId`) written only by the hospital at invitation; the portal app client may read but not write them. (2) A second HTTP API JWT authorizer bound to that pool and that client; only `/portal/{proxy+}` (GET, POST) uses it. All other routes keep the staff authorizer, so a patient token is refused by API Gateway before any Lambda runs, and a staff token is refused on `/portal`. (3) The portal Lambda checks the issuer and token use again, and that the account is not switched off. (4) Every portal answer is filtered by the two attributes; no patient id travels in a URL. (5) The Angular portal uses its own sign-in service, storage keys and `fetch` calls — not the staff interceptors. **Consequences:** Strong separation at three layers; patient accounts can have their own rules and e-mails. Cost: a second pool to operate and to recreate after a rebuild (`recover.ps1` writes the new client id into `portal-config.ts`; the pool is retained when the stack is deleted). Patient invitations use Cognito's own e-mail until SES is configured for this pool (R-34). **Alternatives rejected:** a `Patients` group in the staff pool (one missing check away from a breach); a magic link with no account (no way to switch access off; links leak).
 ---
 
 ## Part B — Migration records
@@ -227,7 +240,7 @@
 
 If after 8.3 we see elevated error rates:
 
-1. Edit `akwadona-cdk-stack.ts` to point routes back to the old Lambdas.
+1. Edit `akwadona-api-stack.ts` to point routes back to the old Lambdas.
 2. `npx cdk deploy --require-approval never`.
 3. Investigate the failure in CloudWatch.
 4. Re-attempt after fix.
@@ -405,7 +418,7 @@ How a brand-new hospital (let's call them "City Hospital") brings their existing
 What huge SaaS does: Athenahealth has a 1-day "tenant provisioning" SLA. We're at ~30 minutes of manual work today.
 
 1. AWS Console → KMS → create two new symmetric keys: one for data encryption, one for HMAC. Tag them `tenant=<slug>`.
-2. Update `akwadona-cdk/lib/akwadona-cdk-stack.ts`:
+2. Update `akwadona-cdk/lib/akwadona-core-stack.ts / akwadona-api-stack.ts`:
    - Add the new tenant ID + KMS ARN to `tenantKeys`.
    - Add the new tenant ID + HMAC ARN to `tenantHmacKeys`.
 3. Run `scripts/seed-tenants.ps1` (or extend it to take a new slug as parameter).

@@ -29,7 +29,7 @@ Treat every change as if a HIPAA auditor and a PDPPL regulator will read the dif
 
 ## 4. Operator / platform-admin zero-knowledge
 
-- Any new tenant CMK must reject operator-* roles in its key policy (template in `lib/akwadona-cdk-stack.ts` + wizard Lambda).
+- Any new tenant CMK must reject operator-* roles in its key policy (template in `lib/akwadona-api-stack.ts` + wizard Lambda).
 - The `akwadona-operator-console` Lambda role has `iam.Effect.DENY` on `kms:Decrypt/Encrypt/GenerateDataKey*/GenerateMac/VerifyMac/ReEncrypt*` for every `alias/akwadona-tenant-*` key. **Do not remove or weaken this DENY.** Explicit DENY beats any ALLOW; this is the technical proof of the "Akwadona staff cannot read PHI" claim.
 - Operator surfaces may read: subscription metadata, aggregated metrics, Cognito user counts (not identities), sanitized audit metadata (coarse category: AUTH / DATA_READ / DATA_WRITE / DATA_DELETE / OPERATOR_ACTION — never entity IDs).
 
@@ -49,7 +49,7 @@ Treat every change as if a HIPAA auditor and a PDPPL regulator will read the dif
 ## 7. CORS + API Gateway
 
 - Never emit wildcard `Access-Control-Allow-Origin: *` from a Lambda response. API Gateway `corsPreflight` already handles CORS with the subdomain allow-list; wildcard from the Lambda overrides it and re-opens every origin.
-- When onboarding a tenant subdomain, add it to `tenantSlugs[]` in `lib/akwadona-cdk-stack.ts` AND to the frontend `tenant.service.ts` list.
+- When onboarding a tenant subdomain, add it to `tenantSlugs[]` in `lib/akwadona-api-stack.ts` AND to the frontend `tenant.service.ts` list.
 
 ## 8. The `updatedAt: null` GSI landmine (killer bug — appears every few months)
 

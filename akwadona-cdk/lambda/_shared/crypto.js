@@ -459,7 +459,9 @@ const DOCTOR_HASH_FIELDS = {
 
 const PATIENT_PHI_FIELDS = [
     'name', 'dob', 'qid', 'phone', 'email',
-    'medicalHistory', 'notes', 'allergies', 'medications', 'bloodGroup'
+    'medicalHistory', 'notes', 'allergies', 'medications', 'bloodGroup',
+    // 2026-11-20 — emergency contact (who to call) is personal data of a third person.
+    'emergencyContactName', 'emergencyContactPhone', 'emergencyContactRelation'
 ];
 
 const DOCTOR_PHI_FIELDS = [

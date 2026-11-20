@@ -95,7 +95,7 @@ Explicit list — do not pretend to have decided what the team still has to deci
 
 | Pattern | Where it already lives | When to reuse |
 |---|---|---|
-| Single-table DynamoDB with `tenant-entityType-index` | `lib/akwadona-cdk-stack.ts` + every data Lambda | Any new per-tenant entity. Don't make a new table unless the access pattern is radically different. |
+| Single-table DynamoDB with `tenant-entityType-index` | `lib/akwadona-api-stack.ts` + every data Lambda | Any new per-tenant entity. Don't make a new table unless the access pattern is radically different. |
 | Aggregate Lambda + catch-all `/foo/{proxy+}` | `akwadona-admin-panel`, `akwadona-operator-console`, `akwadona-pharmacy`, `akwadona-examinations`, `akwadona-bloodbank` | New feature with ≥ 3 routes. Saves CFN resources. |
 | Pre-signed S3 URL (`akwadona-document-manager`) | `/documents/upload-url`, `/documents/download-url` | Any file upload/download. Never proxy bytes through Lambda. |
 | JWT claim injection via pre-token Lambda | `cognito-pre-token-generation` | Any new per-user attribute needed in all Lambdas. |
