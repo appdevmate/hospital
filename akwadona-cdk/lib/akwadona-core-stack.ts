@@ -809,12 +809,14 @@ exports.handler = async (event) => {
             signing: cloudfront.Signing.SIGV4_NO_OVERRIDE
         });
 
-        // Re-use the wildcard ACM cert already issued for akwadona.com + *.akwadona.com.
-        // Cert lives in us-east-1 (CloudFront requirement). Covers www, tiryaq, alshifaa, etc.
+        // The wildcard ACM certificate for akwadona.com + *.akwadona.com (us-east-1,
+        // a CloudFront requirement). 2026-11-26: the ARN is passed in by recover.ps1
+        // (`-c siteCertArn=...`), which finds an ISSUED certificate or requests a new
+        // one. The old hard-coded ARN is only a fallback for a plain `cdk deploy`.
         const siteCert = acm.Certificate.fromCertificateArn(
             this,
             'AkwadonaSiteCert',
-            'arn:aws:acm:us-east-1:483176634665:certificate/c03903c3-12c3-46dd-9d63-4e40a72bb2be'
+            this.node.tryGetContext('siteCertArn') || 'arn:aws:acm:us-east-1:483176634665:certificate/c03903c3-12c3-46dd-9d63-4e40a72bb2be'
         );
 
         // ── Two-phase alias deploy (rebuild runbook) ─────────────────────────

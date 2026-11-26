@@ -108,13 +108,55 @@ foreach ($k in $allKeys) {
 }
 Write-Host "  Revived $revived per-tenant CMKs."
 
+# --- Step 1b: TLS certificate for akwadona.com + *.akwadona.com --------------
+# 2026-11-26 -- no more hard-coded certificate ARN. Use an ISSUED certificate
+# that covers BOTH names; if there is none (expired, deleted, never renewed),
+# request a new one (free), put its DNS validation record in Route 53, and
+# wait until ACM issues it (usually 2-10 minutes).
+Write-Host ""
+Write-Host "--- Step 1b: TLS certificate for akwadona.com + *.akwadona.com ---" -ForegroundColor Cyan
+function Find-SiteCert([string]$status) {
+    $list = aws acm list-certificates --region us-east-1 --certificate-statuses $status `
+        --query "CertificateSummaryList[].CertificateArn" --output json 2>$null | ConvertFrom-Json
+    foreach ($arn in @($list)) {
+        if (-not $arn) { continue }
+        $sans = aws acm describe-certificate --region us-east-1 --certificate-arn $arn `
+            --query "Certificate.SubjectAlternativeNames" --output json 2>$null | ConvertFrom-Json
+        if (($sans -contains 'akwadona.com') -and ($sans -contains '*.akwadona.com')) { return $arn }
+    }
+    return $null
+}
+$SITE_CERT_ARN = Find-SiteCert 'ISSUED'
+if ($SITE_CERT_ARN) {
+    Write-Host "  Using issued certificate $SITE_CERT_ARN" -ForegroundColor Green
+} else {
+    $SITE_CERT_ARN = Find-SiteCert 'PENDING_VALIDATION'
+    if (-not $SITE_CERT_ARN) {
+        Write-Host "  No valid certificate found -- requesting a new one (free)..."
+        $SITE_CERT_ARN = aws acm request-certificate --region us-east-1 `
+            --domain-name akwadona.com --subject-alternative-names '*.akwadona.com' `
+            --validation-method DNS --idempotency-token akwadonasite `
+            --query "CertificateArn" --output text
+        Start-Sleep -Seconds 10      # ACM needs a moment before it publishes the validation record
+    }
+    $val = aws acm describe-certificate --region us-east-1 --certificate-arn $SITE_CERT_ARN `
+        --query "Certificate.DomainValidationOptions[0].ResourceRecord" --output json | ConvertFrom-Json
+    if (-not $val -or -not $val.Name) { Write-Host "  Could not read the validation record. Re-run in 1 minute." -ForegroundColor Red; exit 1 }
+    Write-Host "  Adding validation record $($val.Name)"
+    Set-R53Records -Changes @(@{ Action = 'UPSERT'; ResourceRecordSet = @{ Name = $val.Name; Type = $val.Type; TTL = 300; ResourceRecords = @(@{ Value = $val.Value }) } }) | Out-Null
+    Write-Host "  Waiting for ACM to issue the certificate (up to 40 min, usually a few)..."
+    aws acm wait certificate-validated --region us-east-1 --certificate-arn $SITE_CERT_ARN
+    if ($LASTEXITCODE -ne 0) { Write-Host "  Certificate not issued yet. Re-run this script later (it is safe to re-run)." -ForegroundColor Red; exit 1 }
+    Write-Host "  Certificate issued: $SITE_CERT_ARN" -ForegroundColor Green
+}
+
 # --- Step 2: PHASE 1 deploy (no CloudFront aliases) --------------------------
 Write-Host ""
 Write-Host "--- Step 2: PHASE 1 cdk deploy (skipAliases=1) ---" -ForegroundColor Cyan
 Push-Location $CDK_FOLDER
 $env:CDK_DEPLOY_ACCOUNT = '483176634665'
 $env:CDK_DEPLOY_REGION  = 'us-east-1'
-npx cdk deploy --all -c skipAliases=1 --require-approval never
+npx cdk deploy --all -c skipAliases=1 -c siteCertArn=$SITE_CERT_ARN --require-approval never
 $phase1Ok = $LASTEXITCODE -eq 0
 Pop-Location
 if (-not $phase1Ok) {
@@ -160,11 +202,24 @@ $changes += @{
 # (www / tiryaq / alshifaa / any slug) that still point at a destroyed
 # distribution. A specific record beats the wildcard, so a stale one makes
 # that hostname unreachable even though the wildcard is correct.
+# 2026-11-26 fix -- the filter now runs in PowerShell. The old JMESPath filter
+# compared against '\\052' (two backslashes), never matched the wildcard
+# record '\052.akwadona.com.', and put a DELETE and an UPSERT of the same
+# record in one batch -> InvalidChangeBatch, so NO record was updated.
+# Never touched: the wildcard, auth, the apex, and any name starting with
+# '_' (ACM certificate validation, DKIM) -- deleting those breaks renewals.
 $stale = aws route53 list-resource-record-sets --hosted-zone-id $R53_ZONE_ID `
-    --query "ResourceRecordSets[?Type=='CNAME' && ends_with(Name,'.akwadona.com.') && Name!='\\052.akwadona.com.' && Name!='auth.akwadona.com.' && !contains(Name,'_domainkey')]" `
-    --output json 2>$null | ConvertFrom-Json
+    --query "ResourceRecordSets[?Type=='CNAME']" --output json 2>$null | ConvertFrom-Json
+$keep = @('\052.akwadona.com.', '*.akwadona.com.', 'auth.akwadona.com.', 'akwadona.com.')
 foreach ($r in @($stale)) {
-    if ($r -and $r.ResourceRecords -and $r.ResourceRecords[0].Value -ne $cfDomain) {
+    if (-not $r -or -not $r.Name) { continue }
+    if ($keep -contains $r.Name) { continue }
+    # 2026-11-26 (second fix): skip ANY name with a label that starts with '_' --
+    # ACM validation (_abc.akwadona.com) AND SES DKIM (abc._domainkey.akwadona.com).
+    # The first fix only checked the start of the name and deleted the DKIM records.
+    if (($r.Name.Split('.') | Where-Object { $_.StartsWith('_') }).Count -gt 0) { continue }
+    if (-not $r.Name.EndsWith('.akwadona.com.')) { continue }
+    if ($r.ResourceRecords -and $r.ResourceRecords[0].Value -ne $cfDomain) {
         Write-Host "  Removing stale CNAME $($r.Name) -> $($r.ResourceRecords[0].Value)"
         $changes += @{ Action = 'DELETE'; ResourceRecordSet = $r }
     }
@@ -177,11 +232,11 @@ if (Set-R53Records -Changes $changes) {
 Write-Host ""
 Write-Host "--- Step 4: PHASE 2 cdk deploy (attach aliases) ---" -ForegroundColor Cyan
 Push-Location $CDK_FOLDER
-npx cdk deploy --all --require-approval never
+npx cdk deploy --all -c siteCertArn=$SITE_CERT_ARN --require-approval never
 $phase2Ok = $LASTEXITCODE -eq 0
 Pop-Location
 if (-not $phase2Ok) {
-    Write-Host "PHASE 2 deploy FAILED. Most likely DNS has not propagated -- wait 10 min and re-run this script (phases are idempotent)." -ForegroundColor Red
+    Write-Host "PHASE 2 deploy FAILED. Read the error above: a DNS record still pointing at an old CloudFront needs ~10 min; a certificate error means Step 1b found the wrong certificate. Re-running is safe." -ForegroundColor Red
     exit 1
 }
 
@@ -215,8 +270,11 @@ if ($domainStatus -and $domainStatus -ne 'None') {
     # wildcard, create the domain, then restore it together with the `auth`
     # record. www/tenants are unresolvable for ~2 minutes during this window.
     Write-Host "  Temporarily removing wildcard *.akwadona.com (Cognito anti-hijack check)..."
-    $wild = aws route53 list-resource-record-sets --hosted-zone-id $R53_ZONE_ID `
-        --query "ResourceRecordSets[?Name=='\\052.akwadona.com.']|[0]" --output json 2>$null | ConvertFrom-Json
+    # 2026-11-26 fix -- same escaping bug as Step 3: the JMESPath filter never
+    # found the wildcard, so it was never removed and Cognito kept refusing.
+    $wild = (aws route53 list-resource-record-sets --hosted-zone-id $R53_ZONE_ID `
+        --query "ResourceRecordSets[?Type=='CNAME']" --output json 2>$null | ConvertFrom-Json) |
+        Where-Object { $_.Name -eq '\052.akwadona.com.' -or $_.Name -eq '*.akwadona.com.' } | Select-Object -First 1
     if ($wild -and $wild.Type) {
         $wild.Name = '*.akwadona.com.'
         $delJson = @{ Changes = @(@{ Action = 'DELETE'; ResourceRecordSet = $wild }) } | ConvertTo-Json -Depth 10 -Compress
@@ -227,12 +285,20 @@ if ($domainStatus -and $domainStatus -ne 'None') {
         Start-Sleep -Seconds 90
     }
 
-    $certArn = aws acm list-certificates --region us-east-1 --query "CertificateSummaryList[?DomainName=='*.akwadona.com' || DomainName=='akwadona.com']|[0].CertificateArn" --output text
-    $authCf = aws cognito-idp create-user-pool-domain `
-        --user-pool-id $poolId `
-        --domain auth.akwadona.com `
-        --custom-domain-config CertificateArn=$certArn `
-        --query "CloudFrontDomain" --output text
+    $certArn = $SITE_CERT_ARN       # the same issued certificate as the website (Step 1b)
+    # DNS caches can keep the old answer for a few minutes: try up to 5 times, 60 s apart.
+    $authCf = $null
+    for ($try = 1; $try -le 5 -and -not $authCf; $try++) {
+        $authCf = aws cognito-idp create-user-pool-domain `
+            --user-pool-id $poolId `
+            --domain auth.akwadona.com `
+            --custom-domain-config CertificateArn=$certArn `
+            --query "CloudFrontDomain" --output text 2>$null
+        if (-not $authCf -or $authCf -eq 'None') {
+            $authCf = $null
+            if ($try -lt 5) { Write-Host "  Cognito still sees an old DNS answer (attempt $try of 5) -- waiting 60 s..."; Start-Sleep -Seconds 60 }
+        }
+    }
     if ($authCf -and $authCf -ne 'None') {
         Write-Host "  Cognito domain created. Upserting 'auth' CNAME -> $authCf and restoring wildcard -> $cfDomain"
         $ok = Set-R53Records -Changes @(

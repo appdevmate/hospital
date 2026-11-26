@@ -8,5 +8,5 @@
  */
 export const PORTAL_CONFIG = {
     region: 'us-east-1',
-    clientId: 'REPLACE_AFTER_DEPLOY'
+    clientId: 'gv7ebaaotma76iekeg80uvao6'
 };

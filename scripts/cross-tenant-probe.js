@@ -21,7 +21,7 @@
  *   ALSHIFAA_USERNAME  ALSHIFAA_PASSWORD
  *
  * Optional overrides (defaults baked in):
- *   API_BASE           default https://ouohmmpi31.execute-api.us-east-1.amazonaws.com
+ *   API_BASE           default: apiBaseUrl in src/app/services/config.ts (set by recover.ps1)
  *   COGNITO_CLIENT_ID  default 6ndnfufmo100mq1rrmte7pqmhg
  *   COGNITO_REGION     default us-east-1
  *
@@ -40,7 +40,7 @@ const {
     InitiateAuthCommand
 } = require('@aws-sdk/client-cognito-identity-provider');
 
-const API_BASE          = process.env.API_BASE          || 'https://ouohmmpi31.execute-api.us-east-1.amazonaws.com';
+const API_BASE          = process.env.API_BASE          || (() => { try { const m = require('fs').readFileSync(require('path').resolve(__dirname, '..', 'src', 'app', 'services', 'config.ts'), 'utf8').match(/apiBaseUrl\s*=\s*'([^']+)'/); return m ? m[1] : ''; } catch (_) { return ''; } })() || 'https://ouohmmpi31.execute-api.us-east-1.amazonaws.com';
 const COGNITO_CLIENT_ID = process.env.COGNITO_CLIENT_ID || '6ndnfufmo100mq1rrmte7pqmhg';
 const COGNITO_REGION    = process.env.COGNITO_REGION    || 'us-east-1';
 

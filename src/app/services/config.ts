@@ -1,5 +1,5 @@
 export class Config {
-    private static readonly apiBaseUrl = 'https://ouohmmpi31.execute-api.us-east-1.amazonaws.com';
+    private static readonly apiBaseUrl = 'https://x8i8y1qv1k.execute-api.us-east-1.amazonaws.com';
     private static readonly environment = 'development';
 
     static getEnvironment(): string {

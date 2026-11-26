@@ -30,7 +30,8 @@ module.exports = async function run(ctx) {
 
     for (const p of ['/patients/..%2F..%2Fadmin%2Fusers', '/patients/%2e%2e/%2e%2e/operator/tenants', '/documents/list/../../etc/passwd', '/%2fpatients', '/patients/;/admin/users']) {
         const res = await get(`${api}${p}`);
-        r.expect(`Traversal "${p.slice(0, 36)}" → 401/404`, [401, 404].includes(res.status), `status=${res.status}`);
+        // 400 = API Gateway refused the malformed path before any code ran — also safe.
+        r.expect(`Traversal "${p.slice(0, 36)}" → 400/401/404`, [400, 401, 404].includes(res.status), `status=${res.status}`);
     }
 
     if (ctx.sessions.a) {

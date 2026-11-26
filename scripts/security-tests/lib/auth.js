@@ -15,7 +15,19 @@
 const { request } = require('./http');
 
 const REGION    = process.env.COGNITO_REGION || 'us-east-1';
-const CLIENT_ID = process.env.COGNITO_CLIENT_ID || '6ndnfufmo100mq1rrmte7pqmhg';
+// The staff app client: COGNITO_CLIENT_ID if set, otherwise the value recover.ps1
+// wrote into src/app/services/cognito-auth.service.ts on the last deploy
+// (2026-11-26 fix: the old hard-coded id belonged to a deleted pool).
+function currentClientId() {
+    if (process.env.COGNITO_CLIENT_ID) return process.env.COGNITO_CLIENT_ID;
+    try {
+        const src = require('fs').readFileSync(require('path').resolve(__dirname, '..', '..', '..', 'src', 'app', 'services', 'cognito-auth.service.ts'), 'utf8');
+        const m = src.match(/const CLIENT_ID\s*=\s*'([a-z0-9]+)'/);
+        if (m) return m[1];
+    } catch (_) { /* fall through */ }
+    return '6ndnfufmo100mq1rrmte7pqmhg';
+}
+const CLIENT_ID = currentClientId();
 const ENDPOINT  = `https://cognito-idp.${REGION}.amazonaws.com/`;
 
 async function signIn(username, password) {

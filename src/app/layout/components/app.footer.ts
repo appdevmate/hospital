@@ -6,11 +6,10 @@ import { LayoutService } from '@/layout/service/layout.service';
     standalone: true,
     selector: '[app-footer]',
     template: ` <div class="footer-start">
-            <img src="/layout/images/logo-dark.png" alt="logo" />
-            <span class="app-name">Verona</span>
+            <span class="app-name">Akwadona</span>
         </div>
         <div class="footer-right">
-            <span>© Your Organization</span>
+            <span>© {{ year }} Akwadona · Hospital Management Platform</span>
         </div>`,
     host: {
         class: 'layout-footer'
@@ -18,4 +17,5 @@ import { LayoutService } from '@/layout/service/layout.service';
 })
 export class AppFooter {
     layoutService = inject(LayoutService);
+    readonly year = new Date().getFullYear();
 }

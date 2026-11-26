@@ -63,17 +63,17 @@ export const appConfig: ApplicationConfig = {
                 //
                 // This is the Stripe / Vercel / Athenahealth pattern: one
                 // branded auth domain in front, AWS-managed IDP behind it.
-                authority: 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_YibFfEdDD',
+                authority: 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_asLqjNYHF',
                 authWellknownEndpoints: {
-                    issuer:                'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_YibFfEdDD',
-                    jwksUri:               'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_YibFfEdDD/.well-known/jwks.json',
+                    issuer:                'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_asLqjNYHF',
+                    jwksUri:               'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_asLqjNYHF/.well-known/jwks.json',
                     authorizationEndpoint: 'https://auth.akwadona.com/oauth2/authorize',
                     tokenEndpoint:         'https://auth.akwadona.com/oauth2/token',
                     userInfoEndpoint:      'https://auth.akwadona.com/oauth2/userInfo',
                     endSessionEndpoint:    'https://auth.akwadona.com/logout',
                     revocationEndpoint:    'https://auth.akwadona.com/oauth2/revoke'
                 },
-                clientId: '6ndnfufmo100mq1rrmte7pqmhg',
+                clientId: '3gf7ro6u4hegd6btm511rrmhq7',
                 redirectUrl: window.location.origin + '/',
                 postLogoutRedirectUri: window.location.origin + '/',
                 responseType: 'code',

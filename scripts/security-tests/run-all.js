@@ -16,7 +16,19 @@ const path = require('path');
 const fs = require('fs');
 const { sessions } = require('./lib/auth');
 
-const PROD_API_IDS = ['ouohmmpi31'];
+// Production = the API the deployed site talks to. recover.ps1 writes it into
+// src/app/services/config.ts on every deploy, so the guard follows rebuilds
+// (2026-11-26 fix: the list used to hold only the old, deleted API id).
+function prodApiIds() {
+    const ids = ['ouohmmpi31'];
+    try {
+        const cfg = fs.readFileSync(path.resolve(__dirname, '..', '..', 'src', 'app', 'services', 'config.ts'), 'utf8');
+        const m = cfg.match(/apiBaseUrl\s*=\s*'https:\/\/([a-z0-9]+)\.execute-api\./);
+        if (m) ids.push(m[1]);
+    } catch (_) { /* keep the static list */ }
+    return ids;
+}
+const PROD_API_IDS = prodApiIds();
 
 (async () => {
     const ack = process.argv.includes('--i-understand-this-mutates-data');
