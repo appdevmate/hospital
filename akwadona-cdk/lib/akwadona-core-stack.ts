@@ -559,6 +559,12 @@ export class AkwadonaCoreStack extends cdk.Stack {
         }));
 
         const cfnUserPool = userPool.node.defaultChild as cognito.CfnUserPool;
+        // 2026-11-26 -- the old recover.ps1 Step 6 called update-user-pool
+        // outside CloudFormation and switched threat protection OFF on the live
+        // pool (drift). CloudFormation only re-sends the pool's settings when the
+        // pool changes in the template, so this tag is that change. Bump the
+        // value whenever the live pool must be forced back to this file's settings.
+        cdk.Tags.of(userPool).add('akwadona:settingsRev', '2026-11-26');
         cfnUserPool.lambdaConfig = {
             preTokenGenerationConfig: {
                 lambdaArn: preTokenFn.functionArn,
@@ -816,7 +822,7 @@ exports.handler = async (event) => {
         const siteCert = acm.Certificate.fromCertificateArn(
             this,
             'AkwadonaSiteCert',
-            this.node.tryGetContext('siteCertArn') || 'arn:aws:acm:us-east-1:483176634665:certificate/c03903c3-12c3-46dd-9d63-4e40a72bb2be'
+            this.node.tryGetContext('siteCertArn') || 'arn:aws:acm:us-east-1:483176634665:certificate/a244ac84-9894-4a07-831b-f2d93b975816'   // issued 2026-11-26
         );
 
         // ── Two-phase alias deploy (rebuild runbook) ─────────────────────────

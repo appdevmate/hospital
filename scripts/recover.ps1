@@ -50,7 +50,9 @@ $CF_HOSTED_ZONE = 'Z2FDTNDATAQYW2'
 $OPERATOR_USER  = 'sami'
 $OPERATOR_EMAIL = 'sami.t.taha98@gmail.com'
 $OPERATOR_NAME  = 'Sami'
-$OPERATOR_PASS  = 'Apps@1234567'
+# 2026-11-26 -- the password is no longer written in this file (it is in git
+# history, so the old one must be treated as known). Step 8 reads it from
+# $env:AKW_OPERATOR_PASS, or asks for it, and only when the user is created.
 
 function Get-StackOutput {
     param([string]$Key)
@@ -287,16 +289,19 @@ if ($domainStatus -and $domainStatus -ne 'None') {
 
     $certArn = $SITE_CERT_ARN       # the same issued certificate as the website (Step 1b)
     # DNS caches can keep the old answer for a few minutes: try up to 5 times, 60 s apart.
+    # 2026-11-26 -- Cognito's error is now shown (it was hidden by 2>$null).
     $authCf = $null
     for ($try = 1; $try -le 5 -and -not $authCf; $try++) {
-        $authCf = aws cognito-idp create-user-pool-domain `
+        $out = aws cognito-idp create-user-pool-domain `
             --user-pool-id $poolId `
             --domain auth.akwadona.com `
             --custom-domain-config CertificateArn=$certArn `
-            --query "CloudFrontDomain" --output text 2>$null
-        if (-not $authCf -or $authCf -eq 'None') {
-            $authCf = $null
-            if ($try -lt 5) { Write-Host "  Cognito still sees an old DNS answer (attempt $try of 5) -- waiting 60 s..."; Start-Sleep -Seconds 60 }
+            --query "CloudFrontDomain" --output text 2>&1
+        if ($LASTEXITCODE -eq 0 -and $out -and "$out" -ne 'None') {
+            $authCf = "$out".Trim()
+        } else {
+            Write-Host "  Cognito said: $out" -ForegroundColor Yellow
+            if ($try -lt 5) { Write-Host "  Attempt $try of 5 -- waiting 60 s..."; Start-Sleep -Seconds 60 }
         }
     }
     if ($authCf -and $authCf -ne 'None') {
@@ -314,16 +319,22 @@ if ($domainStatus -and $domainStatus -ne 'None') {
     }
 }
 
-# --- Step 6: Ensure PreTokenGeneration V3 trigger is attached ----------------
+# --- Step 6: CHECK the Cognito PreTokenGeneration V3 trigger -----------------
+# 2026-11-26 fix -- this step used to CALL update-user-pool with only
+# --lambda-config. AWS resets every setting not passed in that call to its
+# default: MFA off, password policy back to 8 characters, threat protection
+# off, device tracking off. CDK already attaches the trigger (core stack,
+# cfnUserPool.lambdaConfig), so the step now only checks and never writes.
 Write-Host ""
-Write-Host "--- Step 6: Ensure Cognito PreTokenGeneration V3 trigger ---" -ForegroundColor Cyan
-$fnArn = aws lambda get-function --function-name cognito-pre-token-generation --query "Configuration.FunctionArn" --output text 2>$null
-if ($poolId -and $fnArn) {
-    $cfg = '{"PreTokenGenerationConfig":{"LambdaArn":"' + $fnArn + '","LambdaVersion":"V3_0"}}'
-    aws cognito-idp update-user-pool --user-pool-id $poolId --lambda-config $cfg 2>$null | Out-Null
-    Write-Host "  Attached to pool $poolId"
+Write-Host "--- Step 6: Check Cognito PreTokenGeneration V3 trigger (read-only) ---" -ForegroundColor Cyan
+if ($poolId -and $poolId -ne 'None') {
+    $trig = aws cognito-idp describe-user-pool --user-pool-id $poolId `
+        --query "UserPool.LambdaConfig.PreTokenGenerationConfig.LambdaVersion" --output text 2>$null
+    $mfa  = aws cognito-idp describe-user-pool --user-pool-id $poolId --query "UserPool.MfaConfiguration" --output text 2>$null
+    if ($trig -eq 'V3_0') { Write-Host "  Trigger attached (V3_0). MFA setting: $mfa" -ForegroundColor Green }
+    else { Write-Host "  Trigger NOT attached ($trig). Re-run: npx cdk deploy AkwadonaCoreStack -c siteCertArn=$SITE_CERT_ARN" -ForegroundColor Red }
 } else {
-    Write-Host "  Skipped (pool or Lambda not found)." -ForegroundColor Yellow
+    Write-Host "  Skipped (pool not found)." -ForegroundColor Yellow
 }
 
 # --- Step 7: Patch frontend config with new IDs from stack outputs -----------
@@ -378,6 +389,11 @@ $existing = aws cognito-idp admin-get-user --user-pool-id $poolId --username $OP
 if ($existing) {
     Write-Host "  Operator user already exists. Skipping."
 } else {
+    $OPERATOR_PASS = $env:AKW_OPERATOR_PASS
+    if (-not $OPERATOR_PASS) {
+        $sec = Read-Host "  New password for operator '$OPERATOR_USER' (12+ chars, upper, lower, digit, symbol)" -AsSecureString
+        $OPERATOR_PASS = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+    }
     aws cognito-idp admin-create-user `
         --user-pool-id $poolId `
         --username $OPERATOR_USER `
@@ -388,6 +404,8 @@ if ($existing) {
         --username $OPERATOR_USER `
         --password $OPERATOR_PASS `
         --permanent 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Host "  Password was refused (too weak?). Set it in the console or with admin-set-user-password." -ForegroundColor Red }
+    $OPERATOR_PASS = $null
     aws cognito-idp admin-add-user-to-group `
         --user-pool-id $poolId `
         --username $OPERATOR_USER `
@@ -426,10 +444,13 @@ foreach ($st in $STACKS) { aws cloudformation describe-stacks --stack-name $st -
 Write-Host ""
 Write-Host "Next steps:" -ForegroundColor Cyan
 Write-Host "  1. Wait ~2 min for the CloudFront invalidation, then sign in at"
-Write-Host "     https://www.akwadona.com  ($OPERATOR_USER / $OPERATOR_PASS)."
+Write-Host "     https://www.akwadona.com  as '$OPERATOR_USER' (the password you set)."
 Write-Host "     TIP: first attempt within 5 min of deploy may 504 until the"
 Write-Host "     pre-token warmer fires. Use a fresh InPrivate window if the"
 Write-Host "     service worker serves a stale bundle (Clear site data)."
 Write-Host "  2. Onboard tenants via the operator wizard (AKW-OPS-08-Operations-Runbook.md)."
 Write-Host "  3. Cognito custom domain takes ~5 min to go ACTIVE:"
 Write-Host "     aws cognito-idp describe-user-pool-domain --domain auth.akwadona.com --query DomainDescription.Status --output text"
+Write-Host "  4. The alarm topic is new: click 'Confirm subscription' in the AWS e-mail."
+Write-Host "  5. DKIM should say SUCCESS (if FAILED, run .\scripts\restore-dkim.ps1):"
+Write-Host "     aws sesv2 get-email-identity --email-identity akwadona.com --query DkimAttributes.Status --output text"

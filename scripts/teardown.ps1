@@ -7,7 +7,7 @@
 #      leaving retained non-empty buckets.
 #   2. Deletes the Cognito user pool + any custom domain (retained by default).
 #   3. Disables DynamoDB deletion protection on `Hospital` and deletes it.
-#   4. Runs `npx cdk destroy --all --force` (Monitoring -> Api -> Core).
+#   4. Runs `npx cdk destroy --all --force` (Monitoring -> Modules -> Api -> Core).
 #   5. Post-destroy cleanup for anything CDK's RETAIN policy left behind:
 #      - Deletes leftover non-audit S3 buckets.
 #      - Schedules ALL Akwadona-related KMS keys for 7-day deletion — both
@@ -214,7 +214,7 @@ Write-Host "  Deleted $($secrets.Count) secret(s)."
 
 # --- Step 5e: Delete orphan Lambda + akwadona log groups ---------------------
 Write-Host ""
-Write-Host "--- Step 5d: Delete orphan Lambda + akwadona log groups ---" -ForegroundColor Cyan
+Write-Host "--- Step 5e: Delete orphan Lambda + akwadona log groups ---" -ForegroundColor Cyan
 $liveFns = @(aws lambda list-functions --query "Functions[].FunctionName" --output json | ConvertFrom-Json)
 $logGroups = @()
 $nt = $null
