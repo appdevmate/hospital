@@ -72,4 +72,28 @@ module.exports = async function (t) {
     t.eq('another doctor cannot update it (403)', r.statusCode, 403);
     r = await patch(DOC1, a1, { doctorId: 'DOCTOR#d-222' });
     t.eq('a doctor cannot reassign it to another doctor (403)', r.statusCode, 403);
+
+    // 4. Duty hours (2026-11-30): a doctor on duty 08:00-12:00 every day.
+    const ALL_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    mock.put({ PK: 'DOCTOR#d-333', SK: 'PROFILE', EntityType: 'DOCTOR', tenantId: 'T_a', name: 'Omar',
+               dutyDays: ALL_DAYS, dutyStart: '08:00', dutyEnd: '12:00' });
+    r = await appts(E('POST', '/appointments', { claims: ADMIN, body: body('DOCTOR#d-333', '16:00', '16:30') }));
+    t.ok('16:00 booking for an 08:00-12:00 doctor is refused (400, says duty hours)', r.statusCode === 400 && /duty hours/i.test(json(r).error || json(r).message || r.body));
+    r = await appts(E('POST', '/appointments', { claims: ADMIN, body: body('DOCTOR#d-333', '11:45', '12:15') }));
+    t.eq('a slot that runs past the end of duty is refused', r.statusCode, 400);
+    r = await appts(E('POST', '/appointments', { claims: ADMIN, body: body('DOCTOR#d-333', '11:30', '12:00') }));
+    t.eq('a slot ending exactly at the end of duty is accepted', r.statusCode, 201);
+    const a3 = json(r).appointmentId || (json(r).appointment || {}).appointmentId;
+    r = await patch(ADMIN, a3, { startTime: '15:00', endTime: '15:30' });
+    t.eq('moving it outside duty hours is refused', r.statusCode, 400);
+
+    // Night shift 22:00-06:00 runs past midnight.
+    mock.put({ PK: 'DOCTOR#d-444', SK: 'PROFILE', EntityType: 'DOCTOR', tenantId: 'T_a', name: 'Night',
+               dutyDays: ALL_DAYS, dutyStart: '22:00', dutyEnd: '06:00' });
+    r = await appts(E('POST', '/appointments', { claims: ADMIN, body: body('DOCTOR#d-444', '23:00', '23:30') }));
+    t.eq('night shift: 23:00 is accepted', r.statusCode, 201);
+    r = await appts(E('POST', '/appointments', { claims: ADMIN, body: body('DOCTOR#d-444', '05:00', '05:30') }));
+    t.eq('night shift: 05:00 is accepted', r.statusCode, 201);
+    r = await appts(E('POST', '/appointments', { claims: ADMIN, body: body('DOCTOR#d-444', '14:00', '14:30') }));
+    t.eq('night shift: 14:00 is refused', r.statusCode, 400);
 };

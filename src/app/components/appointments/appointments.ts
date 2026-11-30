@@ -482,6 +482,12 @@ export class AppointmentsComponent implements OnInit, AfterViewInit {
             this.helpers.notifyError('Outside duty days', dutyErr);
             return;
         }
+        const hoursErr = this.dutyHoursError(this.newAppt.doctorId, this.formatTime(this.newAppt.startTime),
+            this.newAppt.endTime ? this.formatTime(this.newAppt.endTime) : this.formatTime(this.newAppt.startTime));
+        if (hoursErr) {
+            this.helpers.notifyError('Outside duty hours', hoursErr);
+            return;
+        }
 
         // Doctor may have many appointments on the same date, but not at
         // overlapping times. Block if the new slot intersects an existing one.
@@ -580,6 +586,14 @@ export class AppointmentsComponent implements OnInit, AfterViewInit {
         if (dutyErr) {
             this.helpers.notifyError('Outside duty days', dutyErr);
             return;
+        }
+        if (this.editAppt.startTime) {
+            const hoursErr = this.dutyHoursError(this.editAppt.doctorId, this.formatTime(this.editAppt.startTime),
+                this.editAppt.endTime ? this.formatTime(this.editAppt.endTime) : this.formatTime(this.editAppt.startTime));
+            if (hoursErr) {
+                this.helpers.notifyError('Outside duty hours', hoursErr);
+                return;
+            }
         }
 
         // Block scheduling into a past slot.
@@ -882,6 +896,23 @@ export class AppointmentsComponent implements OnInit, AfterViewInit {
             return `${doctor?.name || 'This doctor'} is on duty on: ${pretty}. ${wdCap} is not a duty day.`;
         }
         return null;
+    }
+
+    /**
+     * 2026-11-30 -- the slot must sit inside the doctor's duty hours, not only
+     * on a duty day. Same rule as the backend (akwadona-appointments dutyError);
+     * a shift whose end is before its start runs past midnight.
+     */
+    private dutyHoursError(doctorPK: string | null, start: string, end: string): string | null {
+        const doctor: any = this.doctors.find((d) => d.PK === doctorPK);
+        const toMin = (t: any) => {
+            const m = /^(\d{1,2}):(\d{2})/.exec(String(t || ''));
+            return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+        };
+        const ds = toMin(doctor?.dutyStart), de = toMin(doctor?.dutyEnd), s = toMin(start), e = toMin(end);
+        if ([ds, de, s, e].some((n) => isNaN(n))) return null;      // no hours configured → no restriction
+        const fits = ds < de ? s >= ds && e <= de : (s >= ds && (e > s || e <= de)) || (s < de && e <= de);
+        return fits ? null : `${doctor?.name || 'This doctor'} works ${doctor.dutyStart}-${doctor.dutyEnd}. ${start}-${end} is outside those hours.`;
     }
 
     private updateRow(updated: Appointment) {

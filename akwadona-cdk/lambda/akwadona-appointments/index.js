@@ -204,15 +204,44 @@ async function findDoctorLeave(doctorId, date, tenantId) {
     return null;
 }
 
-async function getDoctorDutyDays(doctorId) {
+// 2026-11-30 -- returns the doctor's duty DAYS and HOURS. Before, only the day
+// was checked, so a 16:00 booking passed for a doctor on duty 08:00-12:00.
+async function getDoctorDuty(doctorId) {
     if (!doctorId) return null;
     try {
-        const r = await db.send(new GetCommand({ TableName: TABLE_NAME, Key: { PK: doctorId, SK: 'PROFILE' } }));
-        // Return the raw stored values so error messages can show them as-is.
-        return Array.isArray(r.Item?.dutyDays) ? r.Item.dutyDays : null;
+        const pk = 'DOCTOR#' + String(doctorId).replace(/^DOCTOR#/, '');
+        const r = await db.send(new GetCommand({ TableName: TABLE_NAME, Key: { PK: pk, SK: 'PROFILE' } }));
+        if (!r.Item) return null;
+        return {
+            days:  Array.isArray(r.Item.dutyDays) ? r.Item.dutyDays : [],
+            start: r.Item.dutyStart || null,
+            end:   r.Item.dutyEnd   || null
+        };
     } catch (_) {
         return null;
     }
+}
+
+/**
+ * Why the slot is outside the doctor's duty, or null when it fits.
+ * No days / no hours configured → no restriction for that part.
+ * A shift whose end is before its start (22:00-06:00) runs past midnight.
+ */
+function dutyError(duty, date, startTime, endTime) {
+    if (!duty) return null;
+    if (duty.days.length) {
+        const wd = weekdayOf(date);
+        if (wd && !duty.days.map(normDay).includes(normDay(wd))) {
+            return `Doctor is not on duty on ${wd}. Duty days: ${duty.days.join(', ')}.`;
+        }
+    }
+    const ds = toMin(duty.start), de = toMin(duty.end);
+    const s = toMin(startTime), e = toMin(endTime || startTime);
+    if (isNaN(ds) || isNaN(de) || isNaN(s) || isNaN(e)) return null;
+    const fits = ds < de
+        ? (s >= ds && e <= de)
+        : ((s >= ds && (e > s ? true : e <= de)) || (s < de && e <= de));
+    return fits ? null : `Doctor's duty hours are ${duty.start}-${duty.end}. ${startTime}-${endTime || startTime} is outside them.`;
 }
 
 // 'YYYY-MM-DD' → lowercase weekday name (UTC-safe, avoids off-by-one).
@@ -395,13 +424,10 @@ exports.handler = async (event) => {
         if (validationErrors.length > 0) return err(400, validationErrors.join(' | '));
 
         // #2 — appointment date must fall on one of the doctor's duty days.
-        const dutyDays = await getDoctorDutyDays(body.doctorId);
-        if (dutyDays && dutyDays.length) {
-            const wd = weekdayOf(body.date);
-            const allowed = dutyDays.map(normDay);
-            if (wd && !allowed.includes(normDay(wd))) {
-                return err(400, `Doctor is not on duty on ${wd}. Duty days: ${dutyDays.join(', ')}.`);
-            }
+        // ...and inside the doctor's duty hours (2026-11-30).
+        {
+            const dutyErr = dutyError(await getDoctorDuty(body.doctorId), body.date, body.startTime, body.endTime);
+            if (dutyErr) return err(400, dutyErr);
         }
 
         // Doctor must not be on approved leave that day.
@@ -635,17 +661,12 @@ exports.handler = async (event) => {
         }
 
         // #2 — if date or doctor is changing, re-validate against duty days.
-        if (body.date || body.doctorId) {
+        if ((body.date || body.doctorId || body.startTime || body.endTime) && body.status !== 'cancelled') {
             const effDoctorId = body.doctorId || appt.doctorId;
             const effDate     = body.date || appt.date;
-            const dutyDays    = await getDoctorDutyDays(effDoctorId);
-            if (dutyDays && dutyDays.length) {
-                const wd = weekdayOf(effDate);
-                const allowed = dutyDays.map(normDay);
-                if (wd && !allowed.includes(normDay(wd))) {
-                    return err(400, `Doctor is not on duty on ${wd}. Duty days: ${dutyDays.join(', ')}.`);
-                }
-            }
+            const dutyErr = dutyError(await getDoctorDuty(effDoctorId), effDate,
+                body.startTime || appt.startTime, body.endTime || appt.endTime);
+            if (dutyErr) return err(400, dutyErr);
             if (body.status !== 'cancelled') {
                 const leave = await findDoctorLeave(effDoctorId, effDate, tenantId);
                 if (leave) return err(400, `Doctor is on leave from ${leave.fromDate} to ${leave.toDate}.`);
