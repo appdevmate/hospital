@@ -41,6 +41,10 @@ function evalCondition(expr, item, names, values) {
     return e.split(/\s+AND\s+/).every(clause => {
         const c = clause.trim();
         let m;
+        // "(a OR b)" inside an AND list (2026-11-30, appointments doctor filter).
+        if ((m = c.match(/^\((.+)\)$/)) && /\s+OR\s+/.test(m[1])) {
+            return m[1].split(/\s+OR\s+/).some(part => evalCondition(part.trim(), it, names, values));
+        }
         if ((m = c.match(/^attribute_not_exists\(\s*(\S+?)\s*\)$/))) return it[name(m[1])] === undefined;
         if ((m = c.match(/^attribute_exists\(\s*(\S+?)\s*\)$/)))     return it[name(m[1])] !== undefined;
         if ((m = c.match(/^begins_with\(\s*(\S+?)\s*,\s*(:\w+)\s*\)$/))) return String(it[name(m[1])] || '').startsWith(val(m[2]));

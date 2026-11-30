@@ -65,7 +65,9 @@ function getCaller(event) {
         name:        claims['name'] || '',
         isAdmin:     groupArr.some(g => ['Admin', 'Developers'].includes(g.trim())),
         isDoctor:    groupArr.some(g => g.trim() === 'Doctors'),
-        isPharmacist:groupArr.some(g => g.trim() === 'Pharmacists')
+        isPharmacist:groupArr.some(g => g.trim() === 'Pharmacists'),
+        // Set by the pre-token Lambda for doctor logins (bare UUID).
+        doctorId:    claims['doctorId'] ? String(claims['doctorId']).replace(/^DOCTOR#/, '') : null
     };
 }
 
@@ -157,7 +159,8 @@ function validateAppointment(body) {
     if (!body.patientName) errors.push('patientName is required');
     if (!body.doctorId)    errors.push('doctorId is required');
     if (!body.doctorName)  errors.push('doctorName is required');
-    if (!body.doctorEmail) errors.push('doctorEmail is required');
+    // 2026-11-30 -- doctorEmail is no longer required: doctorId is the key (Step C.3)
+    // and the screen stopped sending the e-mail, so every booking was refused.
     if (!body.department)  errors.push('department is required');
     if (!body.date)        errors.push('date is required');
     if (!body.startTime)   errors.push('startTime is required');
@@ -587,10 +590,13 @@ exports.handler = async (event) => {
         // Admins update any appointment. Doctors may edit/cancel only their OWN
         // appointment, and must not reassign it to another doctor or patient.
         if (!caller.isAdmin) {
-            if (!(caller.isDoctor && appt.doctorEmail === caller.email)) {
+            // 2026-11-30 -- compared by doctorId; appointment rows never store doctorEmail,
+            // so the old e-mail check refused every doctor.
+            const bare = (v) => String(v || '').replace(/^DOCTOR#/, '');
+            if (!(caller.isDoctor && caller.doctorId && bare(appt.doctorId) === caller.doctorId)) {
                 return err(403, 'Unauthorized to update this appointment');
             }
-            if (body.doctorEmail && body.doctorEmail.toLowerCase().trim() !== caller.email) {
+            if (body.doctorId && bare(body.doctorId) !== caller.doctorId) {
                 return err(403, 'Doctors cannot reassign an appointment to another doctor');
             }
             if (body.patientId && body.patientId !== appt.patientId) {
@@ -905,11 +911,18 @@ async function listAppointmentsPaged(event, caller) {
     // (which uses doctorEmail as PK) we add it as a FilterExpression. For
     // the admin path we switch to the per-tenant GSI partitioned by tenantId.
     if (caller.isDoctor && !caller.isAdmin) {
-        baseParams.IndexName              = 'doctorEmail-createdAt-index';
-        baseParams.KeyConditionExpression = 'doctorEmail = :de';
-        baseParams.ExpressionAttributeValues = { ':de': caller.email, ':__tid': caller.tenantId, ...exprValues };
-        parts.push('#__tid = :__tid');
-        exprNames['#__tid'] = 'tenantId';
+        // 2026-11-30 -- doctors see only their own appointments, matched by doctorId
+        // (stored bare or as DOCTOR#<uuid>). The old doctorEmail index matched nothing.
+        // No doctorId claim → no rows (never "all rows").
+        baseParams.IndexName              = 'tenant-entityType-index';
+        baseParams.KeyConditionExpression = 'tenantId = :tid AND EntityType = :et';
+        baseParams.ExpressionAttributeValues = {
+            ':tid': caller.tenantId, ':et': 'APPOINTMENT',
+            ':__did': caller.doctorId || '__none__', ':__didp': 'DOCTOR#' + (caller.doctorId || '__none__'),
+            ...exprValues
+        };
+        parts.push('(#__did = :__did OR #__did = :__didp)');
+        exprNames['#__did'] = 'doctorId';
     } else {
         baseParams.IndexName              = 'tenant-entityType-index';
         baseParams.KeyConditionExpression = 'tenantId = :tid AND EntityType = :et';
