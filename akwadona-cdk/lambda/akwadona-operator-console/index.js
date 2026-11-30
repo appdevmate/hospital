@@ -395,9 +395,9 @@ async function getActiveUsers(slug) {
     const tenantId = t.Item?.tenantId;
     if (!tenantId) return 0;
 
-    // Sweep all four tenant-user groups.
+    // Sweep every tenant-user group.
     let total = 0;
-    for (const group of ['Admin', 'Doctors', 'Pharmacists', 'Developers']) {
+    for (const group of TENANT_USER_GROUPS) {
         let token = undefined;
         do {
             const r = await cog.send(new ListUsersInGroupCommand({
@@ -659,6 +659,20 @@ async function createTenant(body, operator) {
         return err(409, 'Tenant slug "' + slug + '" already exists');
     }
 
+    // ── 2b. 2026-11-29 -- check the admin login BEFORE creating anything ─────
+    // E-mail is a sign-in alias, so it must be unique across the whole pool.
+    // Before this check, a taken e-mail failed AFTER the keys and the TENANT
+    // row were created: the slug was left blocked (tombstone) and the API
+    // answered 500, which fired the akwadona-api-5xx alarm.
+    if (/["\\]/.test(adminEmail) || /["\\]/.test(adminUser)) return err(400, 'adminEmail contains invalid characters');
+    for (const [field, value, msg] of [
+        ['email',    adminEmail, 'This admin e-mail is already used by another account. Use a different e-mail (tip: name+hospital@gmail.com).'],
+        ['username', adminUser,  'The admin username "' + adminUser + '" already exists. Use a different slug.']
+    ]) {
+        const hit = await cog.send(new ListUsersCommand({ UserPoolId: USER_POOL_ID, Filter: field + ' = "' + value + '"', Limit: 1 }));
+        if ((hit.Users || []).length) return err(409, msg);
+    }
+
     const tenantId  = generateTenantId();
     const tempPass  = generateTempPassword();
     const now       = new Date().toISOString();
@@ -849,7 +863,9 @@ async function createTenant(body, operator) {
                 }));
             } catch (cleanupErr) { console.error('rollback: KMS schedule delete failed for ' + keyId, cleanupErr); }
         }
-        return err(e.statusCode || 500, 'Tenant onboarding failed: ' + (e.message || 'Internal Server Error') + '. Partial resources have been rolled back.');
+        // A Cognito "already exists" is the caller's input, not a server fault (no 5xx alarm).
+        const clash = e && (e.name === 'UsernameExistsException' || e.name === 'AliasExistsException');
+        return err(e.statusCode || (clash ? 409 : 500), 'Tenant onboarding failed: ' + (e.message || 'Internal Server Error') + '. Partial resources have been rolled back.');
     }
 }
 // ─────────────────────────────────────────────────────────────────────────────
@@ -873,7 +889,11 @@ async function createTenant(body, operator) {
 // entityId=username) for forensic traceability.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const TENANT_USER_GROUPS = ['Admin', 'Doctors', 'Pharmacists', 'Developers'];
+// 2026-11-26 -- the seven module roles (ADR-017) were created as Cognito groups
+// but could not be assigned here, so no nurse / reception / lab account could
+// be made. Must match the groups in akwadona-core-stack.ts (never 'Operator').
+const TENANT_USER_GROUPS = ['Admin', 'Doctors', 'Pharmacists', 'Developers',
+    'Nurses', 'Reception', 'LabTechs', 'Radiologists', 'Billing', 'HR', 'Stores'];
 
 function attr(user, name) {
     return ((user.Attributes || []).find(a => a.Name === name) || {}).Value || null;

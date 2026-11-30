@@ -131,7 +131,8 @@ export interface NewUserRequest {
     username:      string;          // Cognito-safe (NOT email format)
     email:         string;
     name:          string;
-    group:         'Admin' | 'Doctors' | 'Pharmacists' | 'Developers';
+    group:         'Admin' | 'Doctors' | 'Pharmacists' | 'Developers'
+                 | 'Nurses' | 'Reception' | 'LabTechs' | 'Radiologists' | 'Billing' | 'HR' | 'Stores';
     gender?:       string;
     tempPassword?: string;
     permanent?:    boolean;          // default true

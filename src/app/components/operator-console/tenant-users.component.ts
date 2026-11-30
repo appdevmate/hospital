@@ -221,7 +221,14 @@ export class TenantUsersComponent implements OnChanges {
         { label: 'Admin',       value: 'Admin' },
         { label: 'Doctors',     value: 'Doctors' },
         { label: 'Pharmacists', value: 'Pharmacists' },
-        { label: 'Developers',  value: 'Developers' }
+        { label: 'Developers',  value: 'Developers' },
+        { label: 'Nurses',       value: 'Nurses' },
+        { label: 'Reception',    value: 'Reception' },
+        { label: 'Lab technicians', value: 'LabTechs' },
+        { label: 'Radiologists', value: 'Radiologists' },
+        { label: 'Billing',      value: 'Billing' },
+        { label: 'HR',           value: 'HR' },
+        { label: 'Stores',       value: 'Stores' }
     ];
     readonly GENDERS = [
         { label: 'Prefer not to say', value: 'prefer_not_to_say' },
