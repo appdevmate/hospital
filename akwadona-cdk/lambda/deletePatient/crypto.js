@@ -221,9 +221,16 @@ async function decryptDek(encryptedDek, tenantId) {
  * Non-string inputs (numbers, objects) are JSON-stringified first so we can
  * round-trip them through decrypt.
  */
+// 2026-11-30 -- objects/arrays (exam chiefComplaint {cc}, diagnosis[]) were
+// stringified on encrypt but never parsed back, so they returned as text: the
+// screen could not show them and "add diagnosis" was always refused. They are
+// now tagged with the same marker the module kit uses, and parsed on decrypt.
+// Plain strings are untouched (no marker), so existing data reads as before.
+const JSON_MARK = '\u0001json:';
+
 function aesEncrypt(plaintext, dek) {
     if (plaintext === null || plaintext === undefined) return null;
-    const str = typeof plaintext === 'string' ? plaintext : JSON.stringify(plaintext);
+    const str = typeof plaintext === 'string' ? plaintext : JSON_MARK + JSON.stringify(plaintext);
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv(ALGORITHM, dek, iv);
     const ct = Buffer.concat([cipher.update(str, 'utf8'), cipher.final()]);
@@ -246,8 +253,11 @@ function aesDecrypt(b64, dek) {
     const ct  = buf.subarray(28);
     const decipher = crypto.createDecipheriv(ALGORITHM, dek, iv);
     decipher.setAuthTag(tag);
-    const pt = Buffer.concat([decipher.update(ct), decipher.final()]);
-    return pt.toString('utf8');
+    const pt = Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
+    if (pt.startsWith(JSON_MARK)) {
+        try { return JSON.parse(pt.slice(JSON_MARK.length)); } catch (_) { return pt; }
+    }
+    return pt;
 }
 
 /**

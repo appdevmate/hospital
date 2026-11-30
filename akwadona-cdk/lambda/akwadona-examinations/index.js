@@ -502,10 +502,20 @@ exports.handler = async (event) => {
         delete fullMerged._kms_dek;
         delete fullMerged._kms_v;
         await encryptItem(fullMerged, EXAMINATION_PHI_FIELDS, tenantId);
+        // 2026-11-30 FIX -- a fresh DEK is written below, so EVERY PHI field on the
+        // row must be re-written with it, not only the fields in this request.
+        // Before, untouched PHI stayed encrypted under the OLD (discarded) key and
+        // became unreadable (seen as scrambled chief complaint / notes after a cancel).
+        // An explicit null in the request still clears the field.
         for (const phiField of EXAMINATION_PHI_FIELDS) {
-            if (`:${phiField}` in values && fullMerged[phiField] !== undefined) {
-                values[`:${phiField}`] = fullMerged[phiField];
+            if (body[phiField] === null) continue;
+            const v = fullMerged[phiField];
+            if (v === undefined || v === null || v === '') continue;
+            if (!(`:${phiField}` in values)) {
+                setParts.push(`#${phiField} = :${phiField}`);
+                names[`#${phiField}`] = phiField;
             }
+            values[`:${phiField}`] = v;
         }
         // Write the new wrapped DEK so subsequent reads work.
         setParts.push('#__dek = :__dek', '#__v = :__v');
