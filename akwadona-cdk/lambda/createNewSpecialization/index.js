@@ -2,7 +2,7 @@ const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, PutCommand, GetCommand } = require('@aws-sdk/lib-dynamodb');
 const { randomUUID } = require('crypto');
 
-const client = new DynamoDBClient({ region: 'eu-north-1' });
+const client = new DynamoDBClient({ region: process.env.AWS_REGION || 'us-east-1' });
 const dynamo = DynamoDBDocumentClient.from(client);
 const TABLE = 'Hospital';
 
