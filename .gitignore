@@ -9,3 +9,8 @@ tiryaq-deploy_accessKeys.csv
 *.csv
 
 dist/
+
+# Clinical catalogues: built locally from official files (scripts/terminology/build-catalog.js).
+# LOINC content is licensed; official sources and generated data stay out of git.
+akwadona-cdk/lambda/akwadona-terminology/data/*.json.gz
+terminology-sources/

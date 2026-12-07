@@ -48,6 +48,7 @@ const ROUTES = [
     ['GET',    '/hr/staff'], ['POST', '/hr/staff'], ['POST', '/hr/leave/x/approve'], ['GET', '/hr/shifts'],
     ['GET',    '/reports/activity'], ['GET', '/reports/financial'], ['GET', '/reports/workforce'],
     ['GET',    '/portal-admin/accounts'], ['POST', '/portal-admin/accounts'], ['POST', '/portal-admin/accounts/x/disable'],
+    ['GET',    '/terminology/icd10?q=fever'], ['GET', '/terminology/loinc?q=cbc'], ['GET', '/terminology/icd10/R50.9'],
     ['GET',    '/portal/me'], ['GET', '/portal/lab-results'], ['GET', '/portal/invoices'], ['POST', '/portal/appointment-requests'], ['POST', '/portal/forms/x/sign']
 ];
 

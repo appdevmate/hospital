@@ -172,6 +172,28 @@ export class AkwadonaModulesStack extends cdk.Stack {
         // Reports: management figures (counts and sums only).
         kitModule('AkwadonaReports', 'akwadona-reports', 'reports', {}, { timeoutSeconds: 60, memorySize: 1024 });
 
+        // ── Clinical terminology (2026-11-30) ─────────────────────────────────
+        // GET /terminology/{icd10|loinc}?q=  and  /terminology/{catalog}/{code}.
+        // Read-only code catalogues packaged with the function (built from the
+        // official ICD-10-CM / LOINC files by scripts/terminology/build-catalog.js).
+        // No table, no keys, no patient data: logs-only role. 1 GB so the
+        // catalogue loads fast at cold start.
+        const terminologyFn = new lambda.Function(this, 'AkwadonaTerminology', {
+            functionName: 'akwadona-terminology',
+            runtime: lambda.Runtime.NODEJS_20_X,
+            handler: 'index.handler',
+            code: lambda.Code.fromAsset('lambda/akwadona-terminology'),
+            timeout: cdk.Duration.seconds(15),
+            memorySize: 1024,
+            description: 'ICD-10-CM / LOINC code search for clinical screens (read-only)'
+        });
+        new apigwv2.HttpRoute(this, 'AkwadonaTerminologyRouteGET', {
+            httpApi: api,
+            routeKey: apigwv2.HttpRouteKey.with('/terminology/{proxy+}', apigwv2.HttpMethod.GET),
+            integration: new HttpLambdaIntegration('AkwadonaTerminologyProxy', terminologyFn),
+            authorizer
+        });
+
         // Patient portal — one Lambda behind two doors (ADR-019):
         //   /portal-admin/{proxy+}  staff authorizer   (invite, switch off / on)
         //   /portal/{proxy+}        PATIENT authorizer (a patient's own data)

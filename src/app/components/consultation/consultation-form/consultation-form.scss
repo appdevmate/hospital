@@ -212,3 +212,8 @@
     color: #92400e;
     font-weight: 500;
 }
+/* 2026-11-30: which code catalogue answered the search (and its licence notice). */
+.catalog-line { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.35rem; font-size: 0.75rem; color: var(--p-text-muted-color); }
+.catalog-demo { color: #b45309; font-weight: 600; }
+.catalog-error { color: #b91c1c; font-weight: 600; }
+.catalog-notice { display: block; margin-top: 0.25rem; font-size: 0.7rem; line-height: 1.3; color: var(--p-text-muted-color); }

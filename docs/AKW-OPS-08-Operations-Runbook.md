@@ -923,3 +923,26 @@ Notes:
 - If Cognito complains about duplicate email during retry, either delete the
   half-created user (`aws cognito-idp admin-delete-user ...`) or use a
   plus-alias like `sami.t.taha98+retry@gmail.com`.
+
+## 9. Clinical code catalogues (ICD-10-CM, LOINC) — yearly update
+
+Added 2026-11-30. The diagnosis and lab-test pickers search the **official** catalogues
+through `GET /terminology/{icd10|loinc}` (Lambda `akwadona-terminology`, Modules stack).
+Without an import the service answers from small built-in demo lists, and the screen
+shows "Demo list — not for clinical use".
+
+| Catalogue | Source (download it yourself) | Licence | When to update |
+|---|---|---|---|
+| ICD-10-CM | CMS, "Code Descriptions in Tabular Order" ZIP — https://www.cms.gov/medicare/coding-billing/icd-10-codes | US public domain | Every 1 October (new fiscal year) and each 1 April update |
+| LOINC | https://loinc.org/downloads/ — free account, accept the licence, "LOINC Table File (CSV)" | Free; the LOINC copyright notice must be shown (the service returns it, the screen displays it) | Each LOINC release (twice a year) |
+
+Steps (on the deploy PC; downloads go in `terminology-sources/`, which git ignores):
+
+```powershell
+node scripts/terminology/build-catalog.js --icd terminology-sources\2027-code-descriptions-tabular-order.zip --loinc terminology-sources\Loinc_2.xx.zip
+cd akwadona-cdk; npx cdk deploy AkwadonaModulesStack --require-approval never; cd ..
+```
+
+The generated `akwadona-cdk/lambda/akwadona-terminology/data/*.json.gz` files are **not in git**
+(LOINC licence, size): re-run the import on any new deploy machine before deploying.
+Check: the picker shows e.g. "ICD-10-CM FY2027 · 7x,xxx codes".

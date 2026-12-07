@@ -1,0 +1,571 @@
+{
+"meta": {
+"name": "Demo ICD-10 list",
+"version": "demo",
+"demo": true,
+"count": 140,
+"notice": "Built-in demo list. Import the official ICD-10-CM file: scripts/terminology/build-catalog.js"
+},
+"entries": [
+{
+"code": "A09",
+"display": "Infectious gastroenteritis and colitis"
+},
+{
+"code": "A41.9",
+"display": "Sepsis, unspecified organism"
+},
+{
+"code": "B34.9",
+"display": "Viral infection, unspecified"
+},
+{
+"code": "B97.89",
+"display": "Other viral agents as cause of diseases"
+},
+{
+"code": "C34.90",
+"display": "Malignant neoplasm of unspecified part of bronchus or lung"
+},
+{
+"code": "C50.911",
+"display": "Malignant neoplasm of unspecified site of right female breast"
+},
+{
+"code": "D50.9",
+"display": "Iron deficiency anemia, unspecified"
+},
+{
+"code": "D64.9",
+"display": "Anemia, unspecified"
+},
+{
+"code": "E11.9",
+"display": "Type 2 diabetes mellitus without complications"
+},
+{
+"code": "E11.65",
+"display": "Type 2 diabetes mellitus with hyperglycemia"
+},
+{
+"code": "E11.40",
+"display": "Type 2 diabetes mellitus with diabetic neuropathy"
+},
+{
+"code": "E11.00",
+"display": "Type 2 diabetes mellitus with hyperosmolarity without NKHHC"
+},
+{
+"code": "E10.9",
+"display": "Type 1 diabetes mellitus without complications"
+},
+{
+"code": "E03.9",
+"display": "Hypothyroidism, unspecified"
+},
+{
+"code": "E04.9",
+"display": "Nontoxic goiter, unspecified"
+},
+{
+"code": "E05.90",
+"display": "Thyrotoxicosis, unspecified"
+},
+{
+"code": "E78.5",
+"display": "Hyperlipidemia, unspecified"
+},
+{
+"code": "E78.00",
+"display": "Pure hypercholesterolemia, unspecified"
+},
+{
+"code": "E66.9",
+"display": "Obesity, unspecified"
+},
+{
+"code": "E66.01",
+"display": "Morbid (severe) obesity due to excess calories"
+},
+{
+"code": "E86.0",
+"display": "Dehydration"
+},
+{
+"code": "E87.1",
+"display": "Hyponatremia"
+},
+{
+"code": "E87.5",
+"display": "Hyperkalemia"
+},
+{
+"code": "E87.6",
+"display": "Hypokalemia"
+},
+{
+"code": "F32.9",
+"display": "Major depressive disorder, single episode, unspecified"
+},
+{
+"code": "F33.9",
+"display": "Major depressive disorder, recurrent, unspecified"
+},
+{
+"code": "F41.1",
+"display": "Generalized anxiety disorder"
+},
+{
+"code": "F41.9",
+"display": "Anxiety disorder, unspecified"
+},
+{
+"code": "F10.10",
+"display": "Alcohol abuse, uncomplicated"
+},
+{
+"code": "F20.9",
+"display": "Schizophrenia, unspecified"
+},
+{
+"code": "F31.9",
+"display": "Bipolar disorder, unspecified"
+},
+{
+"code": "G43.909",
+"display": "Migraine, unspecified, not intractable"
+},
+{
+"code": "G47.00",
+"display": "Insomnia, unspecified"
+},
+{
+"code": "G89.29",
+"display": "Other chronic pain"
+},
+{
+"code": "G35",
+"display": "Multiple sclerosis"
+},
+{
+"code": "G20",
+"display": "Parkinson's disease"
+},
+{
+"code": "G30.9",
+"display": "Alzheimer's disease, unspecified"
+},
+{
+"code": "G40.909",
+"display": "Epilepsy, unspecified, not intractable"
+},
+{
+"code": "H10.33",
+"display": "Unspecified acute conjunctivitis, bilateral"
+},
+{
+"code": "H52.4",
+"display": "Presbyopia"
+},
+{
+"code": "H91.90",
+"display": "Unspecified hearing loss, unspecified ear"
+},
+{
+"code": "I10",
+"display": "Essential (primary) hypertension"
+},
+{
+"code": "I11.9",
+"display": "Hypertensive heart disease without heart failure"
+},
+{
+"code": "I25.10",
+"display": "Atherosclerotic heart disease of native coronary artery"
+},
+{
+"code": "I48.91",
+"display": "Unspecified atrial fibrillation"
+},
+{
+"code": "I50.9",
+"display": "Heart failure, unspecified"
+},
+{
+"code": "I50.32",
+"display": "Chronic diastolic heart failure"
+},
+{
+"code": "I21.9",
+"display": "Acute myocardial infarction, unspecified"
+},
+{
+"code": "I63.9",
+"display": "Cerebral infarction, unspecified"
+},
+{
+"code": "I64",
+"display": "Stroke, not specified as hemorrhage or infarction"
+},
+{
+"code": "I73.9",
+"display": "Peripheral vascular disease, unspecified"
+},
+{
+"code": "I83.90",
+"display": "Varicose veins of unspecified lower extremity without ulcer"
+},
+{
+"code": "J00",
+"display": "Acute nasopharyngitis [common cold]"
+},
+{
+"code": "J01.90",
+"display": "Acute sinusitis, unspecified"
+},
+{
+"code": "J02.9",
+"display": "Acute pharyngitis, unspecified"
+},
+{
+"code": "J03.90",
+"display": "Acute tonsillitis, unspecified"
+},
+{
+"code": "J06.9",
+"display": "Acute upper respiratory infection, unspecified"
+},
+{
+"code": "J18.9",
+"display": "Pneumonia, unspecified organism"
+},
+{
+"code": "J20.9",
+"display": "Acute bronchitis, unspecified"
+},
+{
+"code": "J44.1",
+"display": "Chronic obstructive pulmonary disease with acute exacerbation"
+},
+{
+"code": "J44.0",
+"display": "Chronic obstructive pulmonary disease with acute lower respiratory infection"
+},
+{
+"code": "J45.901",
+"display": "Unspecified asthma with acute exacerbation"
+},
+{
+"code": "J45.20",
+"display": "Mild intermittent asthma, uncomplicated"
+},
+{
+"code": "K21.0",
+"display": "Gastro-esophageal reflux disease with esophagitis"
+},
+{
+"code": "K21.9",
+"display": "Gastro-esophageal reflux disease without esophagitis"
+},
+{
+"code": "K25.9",
+"display": "Gastric ulcer, unspecified as acute or chronic"
+},
+{
+"code": "K29.70",
+"display": "Gastritis, unspecified"
+},
+{
+"code": "K37",
+"display": "Appendicitis"
+},
+{
+"code": "K57.30",
+"display": "Diverticulosis of large intestine without perforation"
+},
+{
+"code": "K59.00",
+"display": "Constipation, unspecified"
+},
+{
+"code": "K59.1",
+"display": "Functional diarrhea"
+},
+{
+"code": "K70.30",
+"display": "Alcoholic cirrhosis of liver"
+},
+{
+"code": "K74.60",
+"display": "Unspecified cirrhosis of liver"
+},
+{
+"code": "K80.20",
+"display": "Calculus of gallbladder without cholecystitis"
+},
+{
+"code": "K92.1",
+"display": "Melena"
+},
+{
+"code": "K92.0",
+"display": "Hematemesis"
+},
+{
+"code": "L01.00",
+"display": "Impetigo, unspecified"
+},
+{
+"code": "L03.90",
+"display": "Cellulitis, unspecified"
+},
+{
+"code": "L20.9",
+"display": "Atopic dermatitis, unspecified"
+},
+{
+"code": "L30.9",
+"display": "Dermatitis, unspecified"
+},
+{
+"code": "L40.0",
+"display": "Psoriasis vulgaris"
+},
+{
+"code": "M05.9",
+"display": "Rheumatoid arthritis with rheumatoid factor, unspecified"
+},
+{
+"code": "M10.9",
+"display": "Gout, unspecified"
+},
+{
+"code": "M16.9",
+"display": "Osteoarthritis of hip, unspecified"
+},
+{
+"code": "M17.9",
+"display": "Osteoarthritis of knee, unspecified"
+},
+{
+"code": "M19.90",
+"display": "Primary osteoarthritis, unspecified site"
+},
+{
+"code": "M25.511",
+"display": "Pain in right shoulder"
+},
+{
+"code": "M25.512",
+"display": "Pain in left shoulder"
+},
+{
+"code": "M25.561",
+"display": "Pain in right knee"
+},
+{
+"code": "M25.562",
+"display": "Pain in left knee"
+},
+{
+"code": "M32.9",
+"display": "Systemic lupus erythematosus, unspecified"
+},
+{
+"code": "M47.816",
+"display": "Spondylosis with radiculopathy, lumbar region"
+},
+{
+"code": "M54.5",
+"display": "Low back pain"
+},
+{
+"code": "M54.2",
+"display": "Cervicalgia"
+},
+{
+"code": "M79.3",
+"display": "Panniculitis, unspecified"
+},
+{
+"code": "M79.622",
+"display": "Pain in left upper arm"
+},
+{
+"code": "N18.3",
+"display": "Chronic kidney disease, stage 3"
+},
+{
+"code": "N18.4",
+"display": "Chronic kidney disease, stage 4"
+},
+{
+"code": "N18.9",
+"display": "Chronic kidney disease, unspecified"
+},
+{
+"code": "N20.0",
+"display": "Calculus of kidney"
+},
+{
+"code": "N39.0",
+"display": "Urinary tract infection, site not specified"
+},
+{
+"code": "N40.0",
+"display": "Benign prostatic hyperplasia without lower urinary tract symptoms"
+},
+{
+"code": "N93.9",
+"display": "Abnormal uterine and vaginal bleeding, unspecified"
+},
+{
+"code": "N92.0",
+"display": "Excessive and frequent menstruation with regular cycle"
+},
+{
+"code": "O09.90",
+"display": "Supervision of pregnancy, unspecified"
+},
+{
+"code": "R00.0",
+"display": "Tachycardia, unspecified"
+},
+{
+"code": "R00.1",
+"display": "Bradycardia, unspecified"
+},
+{
+"code": "R05.9",
+"display": "Cough, unspecified"
+},
+{
+"code": "R06.00",
+"display": "Dyspnea, unspecified"
+},
+{
+"code": "R07.9",
+"display": "Chest pain, unspecified"
+},
+{
+"code": "R07.2",
+"display": "Precordial pain"
+},
+{
+"code": "R09.02",
+"display": "Hypoxemia"
+},
+{
+"code": "R10.9",
+"display": "Unspecified abdominal pain"
+},
+{
+"code": "R10.0",
+"display": "Acute abdomen"
+},
+{
+"code": "R11.2",
+"display": "Nausea with vomiting, unspecified"
+},
+{
+"code": "R12",
+"display": "Heartburn"
+},
+{
+"code": "R19.7",
+"display": "Diarrhea, unspecified"
+},
+{
+"code": "R21",
+"display": "Rash and other nonspecific skin eruption"
+},
+{
+"code": "R25.2",
+"display": "Cramp and spasm"
+},
+{
+"code": "R41.3",
+"display": "Other amnesia"
+},
+{
+"code": "R42",
+"display": "Dizziness and giddiness"
+},
+{
+"code": "R50.9",
+"display": "Fever, unspecified"
+},
+{
+"code": "R51.9",
+"display": "Headache, unspecified"
+},
+{
+"code": "R53.83",
+"display": "Other fatigue"
+},
+{
+"code": "R55",
+"display": "Syncope and collapse"
+},
+{
+"code": "R57.9",
+"display": "Shock, unspecified"
+},
+{
+"code": "R63.0",
+"display": "Anorexia"
+},
+{
+"code": "R63.4",
+"display": "Abnormal weight loss"
+},
+{
+"code": "R73.09",
+"display": "Other abnormal glucose"
+},
+{
+"code": "S09.90XA",
+"display": "Unspecified injury of head, initial encounter"
+},
+{
+"code": "S52.501A",
+"display": "Unspecified fracture of lower end of right radius, initial encounter"
+},
+{
+"code": "T14.90",
+"display": "Injury, unspecified"
+},
+{
+"code": "T78.40XA",
+"display": "Allergy, unspecified, initial encounter"
+},
+{
+"code": "Z00.00",
+"display": "Encounter for general adult medical examination"
+},
+{
+"code": "Z00.01",
+"display": "Encounter for general adult medical examination with abnormal findings"
+},
+{
+"code": "Z12.11",
+"display": "Encounter for screening for malignant neoplasm of colon"
+},
+{
+"code": "Z23",
+"display": "Encounter for immunization"
+},
+{
+"code": "Z87.891",
+"display": "Personal history of nicotine dependence"
+},
+{
+"code": "Z96.641",
+"display": "Presence of right artificial knee joint"
+},
+{
+"code": "Z96.642",
+"display": "Presence of left artificial knee joint"
+}
+]
+}

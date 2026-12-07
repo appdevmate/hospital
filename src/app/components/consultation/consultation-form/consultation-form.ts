@@ -21,10 +21,9 @@ import { ConsultationService, Consultation, ChiefComplaint, VitalSigns, Physical
 import { AuthService } from '@/services/auth.service';
 import { HelpersService } from '@/services/helpers-service';
 
-import ICD10_CODES from './icd10-codes.json';
-import LOINC_CODES from './loinc-codes.json';
 
 import { VITAL_SIGNS, VitalDef, VitalFlag, vitalFlag, vitalErrors } from './vital-signs.config';
+import { TerminologyService, CatalogInfo } from '@/services/terminology.service';
 @Component({
     selector: 'app-consultation-form',
     standalone: true,
@@ -66,22 +65,44 @@ export class ConsultationFormComponent implements OnInit {
 
     // ── ICD-10 search ────────────────────────────────────────────────────────
     icdSuggestions: any[] = [];
+    // 2026-11-30 -- searched on the server in the official catalogue
+    // (ICD-10-CM / LOINC, akwadona-terminology), not in a bundled demo list.
+    private terminology = inject(TerminologyService);
+    icdCatalog: CatalogInfo | null = null;
+    loincCatalog: CatalogInfo | null = null;
+    termSearchError = '';
     searchIcd(event: { query: string }) {
-        const q = event.query.toLowerCase();
-        this.icdSuggestions = (ICD10_CODES as any[])
-            .filter((c) => c.code.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q))
-            .slice(0, 15)
-            .map((c) => ({ label: `${c.code} — ${c.desc}`, value: c.code, desc: c.desc }));
+        this.terminology.search('icd10', event.query).subscribe({
+            next: (r) => {
+                this.icdCatalog = r.catalog;
+                this.termSearchError = '';
+                this.icdSuggestions = r.items.map((c) => ({ label: `${c.code} — ${c.display}`, value: c.code, desc: c.display }));
+                this.cdr.markForCheck();
+            },
+            error: () => {
+                this.icdSuggestions = [];
+                this.termSearchError = 'Code search is unavailable right now. Try again in a moment.';
+                this.cdr.markForCheck();
+            }
+        });
     }
 
     // ── LOINC search ─────────────────────────────────────────────────────────
     loincSuggestions: any[] = [];
     searchLoinc(event: { query: string }) {
-        const q = event.query.toLowerCase();
-        this.loincSuggestions = (LOINC_CODES as any[])
-            .filter((c) => c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q))
-            .slice(0, 15)
-            .map((c) => ({ label: `${c.code} — ${c.name}`, value: c.code, name: c.name, unit: c.unit, ref: c.ref }));
+        this.terminology.search('loinc', event.query).subscribe({
+            next: (r) => {
+                this.loincCatalog = r.catalog;
+                this.termSearchError = '';
+                this.loincSuggestions = r.items.map((c) => ({ label: `${c.code} — ${c.display}`, value: c.code, name: c.display, unit: c.unit, ref: c.ref }));
+                this.cdr.markForCheck();
+            },
+            error: () => {
+                this.loincSuggestions = [];
+                this.termSearchError = 'Test search is unavailable right now. Try again in a moment.';
+                this.cdr.markForCheck();
+            }
+        });
     }
 
     // ── Form models ──────────────────────────────────────────────────────────

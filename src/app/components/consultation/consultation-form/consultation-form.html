@@ -320,9 +320,15 @@
                         <div class="col-span-2">
                             <label class="field-label">Search ICD-10 Code</label>
                             <p-autoComplete [(ngModel)]="icdSelected" [suggestions]="icdSuggestions"
-                                (completeMethod)="searchIcd($event)" (onSelect)="onIcdSelect($event.value)"
-                                field="label" [dropdown]="true" placeholder="Type code or description..."
+                                (completeMethod)="searchIcd($event)" (onSelect)="onIcdSelect($event.value)" [delay]="250" [minLength]="1"
+                                field="label" [dropdown]="true" placeholder="Type a code or words, e.g. R50.9 or fever"
+                                emptyMessage="No matching code. Try another word (e.g. fever, cough, J06) or the code without the dot."
                                 styleClass="w-full" appendTo="body" />
+                            <small class="catalog-line">
+                                @if (icdCatalog) { {{ icdCatalog.name }} {{ icdCatalog.version }}@if (icdCatalog.count) { · {{ icdCatalog.count | number }} codes }
+                                @if (icdCatalog.demo) { <span class="catalog-demo">Demo list — not for clinical use</span> } }
+                                @if (termSearchError) { <span class="catalog-error">{{ termSearchError }}</span> }
+                            </small>
                         </div>
                         <div>
                             <label class="field-label">Type</label>
@@ -439,9 +445,16 @@
                     <div class="form-grid mb-2">
                         <div><label class="field-label">Search LOINC / Test Name *</label><p-autoComplete
                                 [(ngModel)]="loincSelected" [suggestions]="loincSuggestions"
-                                (completeMethod)="searchLoinc($event)" (onSelect)="onLoincSelect($event.value)"
-                                field="label" [dropdown]="true" placeholder="Type test name..." styleClass="w-full"
-                                appendTo="body" /></div>
+                                (completeMethod)="searchLoinc($event)" (onSelect)="onLoincSelect($event.value)" [delay]="250" [minLength]="1"
+                                field="label" [dropdown]="true" placeholder="Type a test or code, e.g. CBC, glucose, 2345-7" styleClass="w-full"
+                                emptyMessage="No matching test. Try another word (e.g. hemoglobin, glucose) or the code without the dash."
+                                appendTo="body" />
+                            <small class="catalog-line">
+                                @if (loincCatalog) { {{ loincCatalog.name }} {{ loincCatalog.version }}@if (loincCatalog.count) { · {{ loincCatalog.count | number }} tests }
+                                @if (loincCatalog.demo) { <span class="catalog-demo">Demo list — not for clinical use</span> } }
+                                @if (termSearchError) { <span class="catalog-error">{{ termSearchError }}</span> }
+                            </small>
+                            @if (loincCatalog && !loincCatalog.demo && loincCatalog.notice) { <small class="catalog-notice">{{ loincCatalog.notice }}</small> }</div>
                         <div><label class="field-label">Urgency</label><p-select [options]="urgencyOptions"
                                 [(ngModel)]="newLab.urgency" optionLabel="label" optionValue="value" appendTo="body"
                                 styleClass="w-full" /></div>
