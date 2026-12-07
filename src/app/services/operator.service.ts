@@ -144,8 +144,10 @@ export interface NewUserResponse {
     name:          string;
     tenantId:      string;
     group:         string;
-    tempPassword:  string;
+    /** Only when the server generated it (shown once). Never returned for a typed password. */
+    tempPassword?: string;
     permanent:     boolean;
+    passwordSource?: 'typed' | 'generated';
 }
 
 export interface UpdateUserRequest {

@@ -11,6 +11,9 @@ import { ToastModule } from 'primeng/toast';
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { SkeletonModule } from 'primeng/skeleton';
+import { SelectButtonModule } from 'primeng/selectbutton';
+import { PasswordModule } from 'primeng/password';
+import { CheckboxModule } from 'primeng/checkbox';
 import {
     OperatorService,
     OperatorUser,
@@ -40,7 +43,8 @@ import {
     imports: [
         CommonModule, FormsModule,
         ButtonModule, TableModule, TagModule, DialogModule, InputTextModule,
-        SelectModule, ToastModule, ConfirmDialogModule, SkeletonModule
+        SelectModule, ToastModule, ConfirmDialogModule, SkeletonModule,
+        SelectButtonModule, PasswordModule, CheckboxModule
     ],
     providers: [MessageService, ConfirmationService],
     template: `
@@ -111,7 +115,7 @@ import {
         </div>
 
         <!-- Create user dialog -->
-        <p-dialog header="Add user" [(visible)]="createOpen" [modal]="true" [style]="{ width: '480px' }">
+        <p-dialog header="Add user" [(visible)]="createOpen" [modal]="true" [style]="{ width: '560px' }">
             <div class="form-grid">
                 <label>Username (no spaces, not an email) *
                     <input pInputText [(ngModel)]="newUser.username"
@@ -131,6 +135,35 @@ import {
                     <p-select [options]="GENDERS" [(ngModel)]="newUser.gender"
                               optionLabel="label" optionValue="value" appendTo="body"></p-select>
                 </label>
+
+                <!-- 2026-11-30: password typed by the operator, or generated -->
+                <div class="pw-block">
+                    <span class="pw-title">Password</span>
+                    <p-selectbutton [options]="PW_MODES" [(ngModel)]="pwMode" optionLabel="label" optionValue="value"
+                                    [allowEmpty]="false" ariaLabelledBy="pw-mode" />
+                    @if (pwMode === 'type') {
+                        <label>New password *
+                            <p-password [(ngModel)]="pw" [toggleMask]="true" [feedback]="false" autocomplete="new-password"
+                                        styleClass="w-full" inputStyleClass="w-full" inputId="new-user-pw" />
+                        </label>
+                        <ul class="pw-rules" aria-live="polite">
+                            @for (r of pwRules(); track r.label) {
+                                <li [class.ok]="r.ok"><i class="pi" [class.pi-check-circle]="r.ok" [class.pi-circle]="!r.ok"></i> {{ r.label }}</li>
+                            }
+                        </ul>
+                        <label>Confirm password *
+                            <p-password [(ngModel)]="pw2" [toggleMask]="true" [feedback]="false" autocomplete="new-password"
+                                        styleClass="w-full" inputStyleClass="w-full" inputId="new-user-pw2" />
+                        </label>
+                        @if (pw2 && pw !== pw2) { <small class="pw-mismatch">The two passwords do not match.</small> }
+                    } @else {
+                        <small class="pw-hint">A strong random password is created and shown to you once, to pass on securely.</small>
+                    }
+                    <label class="pw-check">
+                        <p-checkbox [(ngModel)]="mustChange" [binary]="true" inputId="must-change" />
+                        <span>User must change the password at first sign-in (recommended)</span>
+                    </label>
+                </div>
             </div>
             <ng-template pTemplate="footer">
                 <p-button label="Cancel" severity="secondary" [text]="true" (onClick)="createOpen = false" />
@@ -199,6 +232,13 @@ import {
         .form-grid { display: flex; flex-direction: column; gap: 0.75rem; }
         .form-grid label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; color: var(--text-color-secondary); }
         .form-grid input, .form-grid :host ::ng-deep .p-select { width: 100%; }
+        .pw-block { display: flex; flex-direction: column; gap: 0.6rem; padding-top: 0.5rem; border-top: 1px solid var(--surface-border, #e5e7eb); }
+        .pw-title { font-size: 0.85rem; font-weight: 600; color: var(--text-color); }
+        .pw-rules { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.2rem 1rem; font-size: 0.78rem; color: var(--text-color-secondary); }
+        .pw-rules li.ok { color: #16a34a; }
+        .pw-hint { font-size: 0.78rem; color: var(--text-color-secondary); }
+        .pw-mismatch { color: #dc2626; font-size: 0.78rem; }
+        .form-grid label.pw-check { flex-direction: row; align-items: center; gap: 0.5rem; color: var(--text-color); }
         .block { display: block; margin-top: 0.5rem; }
         .hint { color: var(--text-color-secondary); font-size: 0.85rem; margin-top: 0.5rem; }
         .pw { background: var(--surface-100); padding: 0.75rem; border-radius: 0.25rem; font-size: 1rem; font-family: monospace; word-break: break-all; }
@@ -285,21 +325,66 @@ export class TenantUsersComponent implements OnChanges {
     // ── Create ─────────────────────────────────────────────────────────────
     openCreate(): void {
         this.newUser = { username: '', email: '', name: '', group: 'Admin', gender: 'prefer_not_to_say' };
+        this.pwMode = 'generate';
+        this.pw = this.pw2 = '';
+        this.mustChange = true;
         this.createOpen = true;
     }
+    // ── Password: typed or generated (2026-11-30) ─────────────────────────
+    readonly PW_MODES = [
+        { label: 'Generate a strong one', value: 'generate' },
+        { label: 'Type a password', value: 'type' }
+    ];
+    pwMode: 'generate' | 'type' = 'generate';
+    pw = '';
+    pw2 = '';
+    mustChange = true;
+    /** Same rules as the user pool (core stack) and the server check. */
+    pwRules(): { label: string; ok: boolean }[] {
+        const p = this.pw || '';
+        return [
+            { label: 'At least 12 characters', ok: p.length >= 12 },
+            { label: 'An upper-case letter', ok: /[A-Z]/.test(p) },
+            { label: 'A lower-case letter', ok: /[a-z]/.test(p) },
+            { label: 'A digit', ok: /[0-9]/.test(p) },
+            { label: 'A symbol (e.g. ! @ # $)', ok: /[^A-Za-z0-9]/.test(p) },
+            { label: 'No space at the start or end', ok: !!p && !/^\s|\s$/.test(p) }
+        ];
+    }
+
     submitCreate(): void {
         if (!this.slug) return;
         if (!this.newUser.username || !this.newUser.email || !this.newUser.name) {
             this.toast.add({ severity: 'warn', summary: 'Missing required fields' });
             return;
         }
+        const payload = { ...this.newUser, permanent: !this.mustChange };
+        if (this.pwMode === 'type') {
+            if (!this.pwRules().every((r) => r.ok)) {
+                this.toast.add({ severity: 'warn', summary: 'Password too weak', detail: 'Meet every rule in the list.' });
+                return;
+            }
+            if (this.pw !== this.pw2) {
+                this.toast.add({ severity: 'warn', summary: 'Passwords do not match' });
+                return;
+            }
+            payload.tempPassword = this.pw;
+        } else {
+            delete payload.tempPassword;
+        }
         this.saving.set(true);
-        this.api.createTenantUser(this.slug, this.newUser).subscribe({
+        this.api.createTenantUser(this.slug, payload).subscribe({
             next: (r) => {
                 this.saving.set(false);
                 this.createOpen = false;
-                this.resetResultPassword.set(r.tempPassword);
-                this.resetResultOpen = true;
+                this.pw = this.pw2 = '';
+                if (r.tempPassword) {
+                    this.resetResultPassword.set(r.tempPassword);
+                    this.resetResultOpen = true;
+                } else {
+                    this.toast.add({ severity: 'success', summary: 'User created',
+                        detail: `${r.username} can sign in with the password you typed` + (r.permanent ? '.' : ' and will be asked to change it.') });
+                }
                 this.reload();
             },
             error: (e) => {

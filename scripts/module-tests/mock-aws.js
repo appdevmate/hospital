@@ -171,6 +171,9 @@ class AdminCreateUserCommand extends Cmd {}
 class AdminDisableUserCommand extends Cmd {}
 class AdminEnableUserCommand extends Cmd {}
 class AdminDeleteUserCommand extends Cmd {}
+class ListUsersCommand extends Cmd {}
+class AdminSetUserPasswordCommand extends Cmd {}
+class AdminAddUserToGroupCommand extends Cmd {}
 const cognitoUsers = new Map();          // username -> { enabled, attributes }
 const cognitoCalls = [];
 class CognitoIdentityProviderClient {
@@ -185,6 +188,18 @@ class CognitoIdentityProviderClient {
         if (cmd instanceof AdminDisableUserCommand) { cognitoUsers.get(i.Username).enabled = false; return {}; }
         if (cmd instanceof AdminEnableUserCommand) { cognitoUsers.get(i.Username).enabled = true; return {}; }
         if (cmd instanceof AdminDeleteUserCommand) { cognitoUsers.delete(i.Username); return {}; }
+        // 2026-11-30: staff-user creation (operator console).
+        if (cmd instanceof ListUsersCommand) {
+            const m = /^(\w+) = "(.*)"$/.exec(i.Filter || '');
+            const hits = [...cognitoUsers.entries()].filter(([u, v]) => !m || (m[1] === 'username' ? u === m[2] : v.attributes[m[1]] === m[2]));
+            return { Users: hits.slice(0, i.Limit || 60).map(([u, v]) => ({ Username: u, Attributes: Object.entries(v.attributes).map(([Name, Value]) => ({ Name, Value })) })) };
+        }
+        if (cmd instanceof AdminSetUserPasswordCommand) {
+            const p = i.Password || '';
+            if (p.length < 12 || !/[a-z]/.test(p) || !/[A-Z]/.test(p) || !/\d/.test(p) || !/[^A-Za-z0-9]/.test(p)) { const e = new Error('Password does not conform to policy'); e.name = 'InvalidPasswordException'; throw e; }
+            const u = cognitoUsers.get(i.Username); u.password = p; u.permanent = !!i.Permanent; return {};
+        }
+        if (cmd instanceof AdminAddUserToGroupCommand) { const u = cognitoUsers.get(i.Username); (u.groups = u.groups || []).push(i.GroupName); return {}; }
         throw new Error(`mock-aws: unsupported Cognito command ${cmd.constructor.name}`);
     }
 }
@@ -195,7 +210,7 @@ const STUBS = {
     '@aws-sdk/client-kms': { KMSClient, GenerateDataKeyCommand, DecryptCommand, GenerateMacCommand },
     '@aws-sdk/client-sesv2': { SESv2Client, SendEmailCommand },
     '@aws-sdk/client-cloudwatch': { CloudWatchClient, PutMetricDataCommand },
-    '@aws-sdk/client-cognito-identity-provider': { CognitoIdentityProviderClient, AdminCreateUserCommand, AdminDisableUserCommand, AdminEnableUserCommand, AdminDeleteUserCommand }
+    '@aws-sdk/client-cognito-identity-provider': { CognitoIdentityProviderClient, AdminCreateUserCommand, AdminDisableUserCommand, AdminEnableUserCommand, AdminDeleteUserCommand, ListUsersCommand, AdminSetUserPasswordCommand, AdminAddUserToGroupCommand }
 };
 
 let installed = false;

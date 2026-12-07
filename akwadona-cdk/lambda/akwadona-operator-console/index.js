@@ -930,6 +930,19 @@ async function tenantSlugToId(slug) {
     return t.Item ? t.Item.tenantId : null;
 }
 
+/** What a password is missing against the user-pool policy (core stack): [] = OK. */
+function passwordProblems(p) {
+    const out = [];
+    if (typeof p !== 'string' || p.length < 12) out.push('at least 12 characters');
+    if (p && p.length > 128) out.push('at most 128 characters');
+    if (!/[a-z]/.test(p || '')) out.push('a lower-case letter');
+    if (!/[A-Z]/.test(p || '')) out.push('an upper-case letter');
+    if (!/[0-9]/.test(p || '')) out.push('a digit');
+    if (!/[^A-Za-z0-9]/.test(p || '')) out.push('a symbol');
+    if (/^\s|\s$/.test(p || '')) out.push('no space at the start or end');
+    return out;
+}
+
 function strongTempPassword() {
     const random = require('crypto').randomBytes(12).toString('base64').replace(/[+/=]/g, '');
     return 'A' + 'a' + '1' + '!' + random.slice(0, 12);
@@ -991,13 +1004,30 @@ async function createTenantUser(slug, body, operator) {
     const name     = String(body.name     || '').trim();
     const group    = String(body.group    || 'Admin').trim();
     const gender   = String(body.gender   || 'prefer_not_to_say').trim();
-    const tempPass = String(body.tempPassword || strongTempPassword());
-    const permanent = body.permanent !== false; // default true so user signs in directly.
+    // 2026-11-30 -- the operator may type the password or let us generate one.
+    // A typed password is checked against the pool policy and never echoed back.
+    const typed = typeof body.tempPassword === 'string' && body.tempPassword.length > 0;
+    const tempPass = typed ? body.tempPassword : strongTempPassword();
+    const permanent = body.permanent !== false; // false = must change it at first sign-in
 
     if (!username || username.indexOf('@') >= 0) return err(400, 'username is required and cannot be in email format');
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err(400, 'valid email is required');
+    if (!/^[a-z0-9._-]{3,64}$/.test(username)) return err(400, 'username: 3-64 characters, letters, digits, . _ - only');
+    if (!email || !/^[^\s@"\\]+@[^\s@"\\]+\.[^\s@"\\]+$/.test(email)) return err(400, 'valid email is required');
     if (!name) return err(400, 'name is required');
     if (!TENANT_USER_GROUPS.includes(group)) return err(400, 'group must be one of: ' + TENANT_USER_GROUPS.join(', '));
+    if (typed) {
+        const problems = passwordProblems(tempPass);
+        if (problems.length) return err(400, 'Password needs ' + problems.join(', ') + '.');
+    }
+    // Username and e-mail (a sign-in alias) must be unique in the pool — check
+    // before creating anything, so a clash is a clear 409, not a 500 + alarm.
+    for (const [field, value, msg] of [
+        ['username', username, 'The username "' + username + '" is already taken.'],
+        ['email',    email,    'This e-mail is already used by another account. Use a different e-mail (tip: name+role@gmail.com).']
+    ]) {
+        const hit = await cog.send(new ListUsersCommand({ UserPoolId: USER_POOL_ID, Filter: field + ' = "' + value + '"', Limit: 1 }));
+        if ((hit.Users || []).length) return err(409, msg);
+    }
 
     try {
         await cog.send(new AdminCreateUserCommand({
@@ -1023,13 +1053,19 @@ async function createTenantUser(slug, body, operator) {
             Username:   username,
             GroupName:  group
         }));
-        await writeAudit(operator, 'OPERATOR_CREATE_USER', username, { tenantId, email, group, permanent });
-        return res(201, { username, email, name, tenantId, group, tempPassword: tempPass, permanent });
+        await writeAudit(operator, 'OPERATOR_CREATE_USER', username, { tenantId, email, group, permanent, passwordSource: typed ? 'typed' : 'generated' });
+        // A generated password is shown once to the operator; a typed one is never sent back.
+        const out = { username, email, name, tenantId, group, permanent, passwordSource: typed ? 'typed' : 'generated' };
+        if (!typed) out.tempPassword = tempPass;
+        return res(201, out);
     } catch (e) {
         // Best-effort rollback if Cognito created the user but we hit an
         // error before setting password / group.
         try { await cog.send(new AdminDeleteUserCommand({ UserPoolId: USER_POOL_ID, Username: username })); } catch (_) {}
-        return err(e.statusCode || 500, e.message || 'create-user failed');
+        const status = e.statusCode
+            || (e.name === 'UsernameExistsException' || e.name === 'AliasExistsException' ? 409
+            : e.name === 'InvalidPasswordException' || e.name === 'InvalidParameterException' ? 400 : 500);
+        return err(status, e.message || 'create-user failed');
     }
 }
 
