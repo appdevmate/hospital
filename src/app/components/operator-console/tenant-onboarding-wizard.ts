@@ -186,7 +186,7 @@ import { OperatorService, NewTenantRequest, NewTenantResponse } from '@/services
         </div>
     `,
     styles: [`
-        .wiz-shell { max-width: 880px; margin: 0 auto; padding: 1.5rem; }
+        .wiz-shell { width: 100%; padding: 1.5rem; }
         .wiz-header h1 { margin: 0.5rem 0 0.25rem; font-size: 1.5rem; }
         .wiz-header .subtitle { color: var(--text-color-secondary); margin: 0; }
         :host ::ng-deep .wiz-card { margin-top: 1.5rem; }

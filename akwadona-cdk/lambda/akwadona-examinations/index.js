@@ -154,6 +154,13 @@ function validateSection(sectionName, exam, body) {
             if (v.oxygenSaturation != null && (v.oxygenSaturation < 50  || v.oxygenSaturation > 100)) errors.push('SpO₂ must be 50–100%');
             if (v.respiratoryRate  != null && (v.respiratoryRate  < 4   || v.respiratoryRate  > 60))  errors.push('Respiratory rate must be 4–60 bpm');
             if (v.painScale        != null && (v.painScale        < 0   || v.painScale        > 10))  errors.push('Pain scale must be 0–10');
+            // 2026-11-30 -- same rules as the screen (vital-signs.config.ts).
+            if ((v.systolic == null) !== (v.diastolic == null)) errors.push('Enter both systolic and diastolic blood pressure, or neither');
+            if (v.systolic != null && v.diastolic != null && v.diastolic >= v.systolic) errors.push('Diastolic BP must be lower than systolic BP');
+            for (const [k, val] of Object.entries(v)) {
+                if (k === 'recordedAt' || val == null) continue;
+                if (typeof val !== 'number' || !Number.isFinite(val)) errors.push(`${k} must be a number`);
+            }
             break;
         }
         case 'diagnosis': {

@@ -230,41 +230,41 @@
         <div class="step-body">
             <div class="form-section">
                 <h4 class="section-title">Vital Signs</h4>
+                <p class="section-hint">
+                    Enter numbers only, one value per box (blood pressure 120/80 = Systolic <b>120</b>, Diastolic <b>80</b>).
+                    Leave a box empty if it was not measured. Values outside the adult reference range are flagged for review, not blocked.
+                </p>
                 <div class="vitals-grid">
-                    <div class="vital-card"><label class="field-label">Systolic BP (mmHg)</label><p-inputnumber
-                            [(ngModel)]="vs.systolic" [min]="50" [max]="300" styleClass="w-full"
-                            [disabled]="isReadOnly" /></div>
-                    <div class="vital-card"><label class="field-label">Diastolic BP (mmHg)</label><p-inputnumber
-                            [(ngModel)]="vs.diastolic" [min]="30" [max]="200" styleClass="w-full"
-                            [disabled]="isReadOnly" /></div>
-                    <div class="vital-card"><label class="field-label">Heart Rate (bpm)</label><p-inputnumber
-                            [(ngModel)]="vs.heartRate" [min]="20" [max]="300" styleClass="w-full"
-                            [disabled]="isReadOnly" /></div>
-                    <div class="vital-card"><label class="field-label">Temperature (°C)</label><p-inputnumber
-                            [(ngModel)]="vs.temperature" [min]="30" [max]="45" [minFractionDigits]="1"
-                            styleClass="w-full" [disabled]="isReadOnly" /></div>
-                    <div class="vital-card"><label class="field-label">Weight (kg)</label><p-inputnumber
-                            [(ngModel)]="vs.weight" [min]="0.5" [max]="500" [minFractionDigits]="1" styleClass="w-full"
-                            [disabled]="isReadOnly" /></div>
-                    <div class="vital-card"><label class="field-label">Height (cm)</label><p-inputnumber
-                            [(ngModel)]="vs.height" [min]="30" [max]="250" styleClass="w-full"
-                            [disabled]="isReadOnly" /></div>
+                    @for (d of vitalDefs; track d.key) {
+                    @let flag = flagOf(d);
+                    <div class="vital-card" [class.vital-low]="flag === 'low'" [class.vital-high]="flag === 'high'">
+                        <label class="field-label" [for]="'vs-' + d.key">{{ d.label }} <span class="vital-unit">({{ d.unit }})</span></label>
+                        <p-inputnumber [inputId]="'vs-' + d.key" [(ngModel)]="vs[d.key]" [min]="d.min" [max]="d.max"
+                            [minFractionDigits]="d.decimals" [maxFractionDigits]="d.decimals" [useGrouping]="false"
+                            [placeholder]="'e.g. ' + d.example" styleClass="w-full" inputStyleClass="w-full"
+                            [disabled]="isReadOnly" [attr.aria-describedby]="'vs-' + d.key + '-hint'" />
+                        <small class="vital-hint" [id]="'vs-' + d.key + '-hint'">
+                            @if (flag === 'low') { <span class="vital-flag low"><i class="pi pi-arrow-down"></i> Low</span> }
+                            @if (flag === 'high') { <span class="vital-flag high"><i class="pi pi-arrow-up"></i> {{ d.highLabel || 'High' }}</span> }
+                            @if (d.normal) { Normal {{ d.normal[0] }}–{{ d.normal[1] }} } @else { Range {{ d.min }}–{{ d.max }} }
+                        </small>
+                    </div>
+                    @if (d.key === 'height') {
                     <div class="vital-card">
-                        <label class="field-label">BMI (auto-calculated)</label>
+                        <label class="field-label">BMI <span class="vital-unit">(auto)</span></label>
                         <div class="bmi-display" [class.bmi-ok]="bmi && bmi >= 18.5 && bmi < 25"
                             [class.bmi-warn]="bmi && (bmi < 18.5 || (bmi >= 25 && bmi < 30))"
                             [class.bmi-danger]="bmi && bmi >= 30">{{ bmi ?? '—' }}</div>
+                        <small class="vital-hint">From weight + height · Normal 18.5–24.9</small>
                     </div>
-                    <div class="vital-card"><label class="field-label">O₂ Saturation (%)</label><p-inputnumber
-                            [(ngModel)]="vs.oxygenSaturation" [min]="50" [max]="100" styleClass="w-full"
-                            [disabled]="isReadOnly" /></div>
-                    <div class="vital-card"><label class="field-label">Respiratory Rate (bpm)</label><p-inputnumber
-                            [(ngModel)]="vs.respiratoryRate" [min]="4" [max]="60" styleClass="w-full"
-                            [disabled]="isReadOnly" /></div>
-                    <div class="vital-card"><label class="field-label">Pain Scale (0–10)</label><p-inputnumber
-                            [(ngModel)]="vs.painScale" [min]="0" [max]="10" styleClass="w-full"
-                            [disabled]="isReadOnly" /></div>
+                    }
+                    }
                 </div>
+                @if (vsErrors.length) {
+                <div class="vital-errors" role="alert">
+                    @for (e of vsErrors; track e) { <div><i class="pi pi-exclamation-circle"></i> {{ e }}</div> }
+                </div>
+                }
             </div>
             @if (!isReadOnly) {
             <div class="flex justify-end mt-4">

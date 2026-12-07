@@ -57,6 +57,23 @@ module.exports = async function (t) {
     l = await list(Object.assign({}, DOC1, { doctorId: undefined }), '?doctorEmail=doc1@a.test');
     t.eq('a doctor login with no doctorId sees nothing (never everything)', l.items.length, 0);
 
+    // Vital signs (2026-11-30): same rules as the screen.
+    const ex = json(await create(ADMIN, 'DOCTOR#d-111', 'p-9'));
+    const exId = ex.examId || String(ex.PK || '').replace(/^EXAM#/, '');
+    const vitals = (v) => { const ev = E('PATCH', `/examinations/${exId}`, { claims: ADMIN, body: { vitalSigns: v } }); ev.pathParameters = { examId: exId }; return exams(ev); };
+    r = await vitals({ systolic: 120, diastolic: 80, heartRate: 72, temperature: 37.0, oxygenSaturation: 98 });
+    t.eq('normal vitals are saved', r.statusCode, 200);
+    r = await vitals({ systolic: 80, diastolic: 120 });
+    t.eq('diastolic higher than systolic is refused (422)', r.statusCode, 422);
+    r = await vitals({ systolic: 120 });
+    t.eq('systolic without diastolic is refused (422)', r.statusCode, 422);
+    r = await vitals({ heartRate: '72abc' });
+    t.eq('a non-number value is refused (422)', r.statusCode, 422);
+    r = await vitals({ temperature: 39.4, heartRate: 118 });
+    t.eq('abnormal but plausible values are accepted (flag only, never block)', r.statusCode, 200);
+    r = await vitals({ temperature: 50 });
+    t.eq('an implausible value is refused (422)', r.statusCode, 422);
+
     const audit = mock.all('AUDIT').concat(mock.all('AUDIT_LOG'));
     t.ok('audit records the signed-in user, not a value from the request', audit.length === 0 || audit.some(a => JSON.stringify(a).includes('admin@a.test')));
 };

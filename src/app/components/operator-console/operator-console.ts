@@ -279,7 +279,7 @@ import { TenantUsersComponent } from './tenant-users.component';
         </div>
     `,
     styles: `
-        .op-shell { padding: 1.5rem 2rem; max-width: 1400px; margin: 0 auto; }
+        .op-shell { padding: 1.5rem 2rem; width: 100%; }
         .op-header {
             display: flex; justify-content: space-between; align-items: center;
             border-bottom: 1px solid #e5e7eb; padding-bottom: 1rem; margin-bottom: 1.5rem;

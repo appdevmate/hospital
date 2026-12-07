@@ -24,6 +24,7 @@ import { HelpersService } from '@/services/helpers-service';
 import ICD10_CODES from './icd10-codes.json';
 import LOINC_CODES from './loinc-codes.json';
 
+import { VITAL_SIGNS, VitalDef, VitalFlag, vitalFlag, vitalErrors } from './vital-signs.config';
 @Component({
     selector: 'app-consultation-form',
     standalone: true,
@@ -229,7 +230,16 @@ export class ConsultationFormComponent implements OnInit {
     saveCc() {
         this.saveSection('chiefComplaint', this.cc);
     }
+    /** Vital-sign definitions + adult reference flags (vital-signs.config.ts). */
+    readonly vitalDefs = VITAL_SIGNS;
+    vsErrors: string[] = [];
+    flagOf(d: VitalDef): VitalFlag {
+        return vitalFlag(d, (this.vs as any)[d.key]);
+    }
+
     saveVs() {
+        this.vsErrors = vitalErrors(this.vs as any);
+        if (this.vsErrors.length) return;
         const data = { ...this.vs };
         if (data.weight && data.height) data.bmi = this.bmi ?? undefined;
         this.saveSection('vitalSigns', data);
