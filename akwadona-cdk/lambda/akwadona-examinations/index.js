@@ -240,10 +240,34 @@ function validateSection(sectionName, exam, body) {
 
 function validateSignOff(exam) {
     const errors = [];
-    if (!exam.chiefComplaint?.cc) errors.push('Chief complaint is required before signing off');
-    if (!exam.diagnosis || exam.diagnosis.length === 0) errors.push('At least one diagnosis is required');
-    if (!(exam.diagnosis || []).some(d => d.type === 'primary')) errors.push('At least one primary diagnosis is required');
+    const dx = Array.isArray(exam.diagnosis) ? exam.diagnosis : [];
+    if (!(exam.chiefComplaint && exam.chiefComplaint.cc)) errors.push('Chief complaint is required before signing off');
+    if (dx.length === 0) errors.push('At least one diagnosis is required');
+    else if (!dx.some(d => d && d.type === 'primary')) errors.push('At least one primary diagnosis is required');
     return errors;
+}
+
+// 2026-11-30 -- chiefComplaint {cc,…} and diagnosis [] are structured. Rows saved
+// before the shared crypto fix come back from decryption as JSON TEXT; turn them
+// back into an object / list so every path (sign-off, validation, screen) sees
+// the same shape. Rows saved since then already decrypt to objects.
+const STRUCTURED = ['chiefComplaint', 'diagnosis'];
+function restoreStructured(item) {
+    if (!item) return item;
+    for (const f of STRUCTURED) {
+        const v = item[f];
+        if (typeof v === 'string' && /^\s*[\[{]/.test(v)) { try { item[f] = JSON.parse(v); } catch (_) { /* leave */ } }
+    }
+    return item;
+}
+async function decryptExam(item, tenantId) {
+    await decryptItem(item, EXAMINATION_PHI_FIELDS, tenantId);
+    return restoreStructured(item);
+}
+async function decryptExams(items, tenantId) {
+    await decryptItems(items, EXAMINATION_PHI_FIELDS, tenantId);
+    (items || []).forEach(restoreStructured);
+    return items;
 }
 
 // ── Handler ──────────────────────────────────────────────────────────────────
@@ -411,7 +435,7 @@ exports.handler = async (event) => {
 
         const items = (result.Items || []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         // Step 3 — decrypt PHI on every returned exam.
-        await decryptItems(items, EXAMINATION_PHI_FIELDS, tenantId);
+        await decryptExams(items, tenantId);
         return res(200, items);
     }
 
@@ -426,7 +450,7 @@ exports.handler = async (event) => {
         // Step 2d-4 — verify row belongs to caller's tenant BEFORE decrypt.
         assertRowTenant(result.Item, tenantId, { notFoundMessage: 'Examination not found' });
         // Step 3 — decrypt PHI before returning.
-        await decryptItem(result.Item, EXAMINATION_PHI_FIELDS, tenantId);
+        await decryptExam(result.Item, tenantId);
         return res(200, result.Item);
     }
 
@@ -448,7 +472,7 @@ exports.handler = async (event) => {
         // Step 2d-4 — verify row belongs to caller's tenant BEFORE decrypt.
         assertRowTenant(existing.Item, tenantId, { notFoundMessage: 'Examination not found' });
         // Step 3 — decrypt PHI so business logic / validation works on plaintext.
-        await decryptItem(existing.Item, EXAMINATION_PHI_FIELDS, tenantId);
+        await decryptExam(existing.Item, tenantId);
         const exam = existing.Item;
 
         if (exam.status === 'completed' && !adminUser)
@@ -548,7 +572,7 @@ exports.handler = async (event) => {
         }));
 
         // Step 3 — decrypt before returning.
-        if (updated.Item) await decryptItem(updated.Item, EXAMINATION_PHI_FIELDS, tenantId);
+        if (updated.Item) await decryptExam(updated.Item, tenantId);
         const response = res(200, updated.Item);
         await storeIdempotency(cid, response);
         return response;
@@ -571,6 +595,9 @@ exports.handler = async (event) => {
         if (!existing.Item) return err(404, 'Examination not found');
         // Step 2d-4 — tenant guard.
         assertRowTenant(existing.Item, tenantId, { notFoundMessage: 'Examination not found' });
+        // 2026-11-30 FIX -- decrypt first: the checks below read the diagnosis list.
+        // Without this they read ciphertext and crashed (500 "….some is not a function").
+        await decryptExam(existing.Item, tenantId);
         const exam = existing.Item;
 
         if (exam.status === 'completed') return err(409, 'Examination already signed off');
@@ -625,7 +652,7 @@ exports.handler = async (event) => {
         }));
 
         // Step 3 — decrypt before returning.
-        if (updated.Item) await decryptItem(updated.Item, EXAMINATION_PHI_FIELDS, tenantId);
+        if (updated.Item) await decryptExam(updated.Item, tenantId);
         const response = res(200, updated.Item);
         await storeIdempotency(cid, response);
         return response;

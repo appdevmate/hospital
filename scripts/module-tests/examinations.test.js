@@ -74,6 +74,40 @@ module.exports = async function (t) {
     r = await vitals({ temperature: 50 });
     t.eq('an implausible value is refused (422)', r.statusCode, 422);
 
+    // Full flow + sign-off (2026-11-30: sign-off read ciphertext → 500).
+    const patch = (id, b) => { const ev = E('PATCH', `/examinations/${id}`, { claims: ADMIN, body: b }); ev.pathParameters = { examId: id }; return exams(ev); };
+    const signoff = (id) => { const ev = E('POST', `/examinations/${id}/signoff`, { claims: ADMIN, body: {} }); ev.pathParameters = { examId: id }; return exams(ev); };
+    const fx = json(await create(ADMIN, 'DOCTOR#d-111', 'p-7'));
+    const fId = fx.examId || String(fx.PK || '').replace(/^EXAM#/, '');
+    r = await signoff(fId);
+    t.eq('sign-off with nothing filled in → 422 with reasons (not 500)', r.statusCode, 422);
+    await patch(fId, { chiefComplaint: { cc: 'fever for 3 days' } });
+    r = await signoff(fId);
+    t.ok('sign-off with a complaint but no diagnosis → 422 saying so', r.statusCode === 422 && /diagnosis/i.test(r.body));
+    r = await patch(fId, { diagnosis: [{ icdCode: 'R50.9', icdDescription: 'Fever, unspecified', type: 'secondary' }] });
+    t.eq('saving diagnoses with no PRIMARY one is refused (422)', r.statusCode, 422);
+    r = await patch(fId, { diagnosis: [{ icdCode: 'R50.9', icdDescription: 'Fever, unspecified', type: 'primary' }] });
+    t.eq('primary diagnosis saved', r.statusCode, 200);
+    r = await signoff(fId);
+    t.eq('sign-off with complaint + primary diagnosis succeeds', r.statusCode, 200);
+    r = await signoff(fId);
+    t.eq('signing off twice → 409', r.statusCode, 409);
+    r = await patch(fId, { vitalSigns: { heartRate: 80 } });
+    t.eq('a signed-off consultation is read-only (edit refused)', r.statusCode, 422);
+
+    // A row saved before the shared crypto fix: structured fields decrypt as JSON text.
+    const crypto = require(path.join(LAMBDA, 'akwadona-examinations', 'crypto'));
+    const legacy = { PK: 'EXAM#legacy-1', SK: 'PROFILE', EntityType: 'EXAMINATION', tenantId: 'T_a', examId: 'legacy-1',
+        patientId: 'p-8', doctorId: 'DOCTOR#d-111', status: 'draft', createdAt: new Date().toISOString(),
+        chiefComplaint: JSON.stringify({ cc: 'cough' }),
+        diagnosis: JSON.stringify([{ icdCode: 'R05.9', icdDescription: 'Cough, unspecified', type: 'primary' }]) };
+    await crypto.encryptItem(legacy, ['chiefComplaint', 'diagnosis'], 'T_a');
+    mock.put(legacy);
+    r = await signoff('legacy-1');
+    t.eq('an older row (JSON text inside) still signs off', r.statusCode, 200);
+    const lg = await exams(Object.assign(E('GET', '/examinations/legacy-1', { claims: ADMIN }), { pathParameters: { examId: 'legacy-1' } }));
+    t.ok('…and reads back as a real list / object', Array.isArray(json(lg).diagnosis) && json(lg).chiefComplaint.cc === 'cough');
+
     const audit = mock.all('AUDIT').concat(mock.all('AUDIT_LOG'));
     t.ok('audit records the signed-in user, not a value from the request', audit.length === 0 || audit.some(a => JSON.stringify(a).includes('admin@a.test')));
 };
