@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-FS-03 |
 | **Document type** | Functional Specification Document (FSD) — the system of record for what the platform does |
-| **Version** | 1.7 |
+| **Version** | 1.8 |
 | **Status** | Approved |
 | **Classification** | Confidential — Internal |
 | **Owner** | Product |
@@ -25,6 +25,7 @@
 | 1.5 | 2026-11-20 | Platform team | Module batch 3: new §10a Laboratory, §10b Radiology, §10c Inventory, §13a Billing, §13b Insurance; role Stores; §17.7 gains "two people, one record", replay-safe buttons, per-role field hiding, read-only details view; constants |
 | 1.6 | 2026-11-21 | Platform team | Module batch 4: new §12a Forms and consent, §14b Reports, §15a Staff (HR), §16a Patient portal (separate patient user pool, ADR-019); every module on the 20-module list now exists |
 | 1.7 | 2026-11-21 | Platform team | §17.5 Idempotency: replay memory is per hospital and encrypted in every Lambda (R-30 closed) |
+| 1.8 | 2026-12-07 | Platform team | Tiryaq tour fixes: §6.x appointments (doctorId, duty hours, launcher), §8.x consultations (vitals, catalogues, sign-off), §10.x pharmacy allergy safety, §16.x operator users, §17.8 encryption-on-update rule, §17.9 code catalogues |
 
 ## This document answers
 
@@ -359,6 +360,17 @@ Guard order: `authGuard` (token present, not expired) → `roleGuard(set)` → `
 
 ---
 
+### 6.x Rules added 2026-11-30 (Tiryaq tour)
+
+| Rule | What happens |
+|---|---|
+| APPT-20 Doctor key | An appointment stores the doctor's **ID** (`doctorId`), never the e-mail. Booking does not need the doctor's e-mail. |
+| APPT-21 Duty days **and** hours | The slot must fall on a duty day **and** fit fully inside the doctor's duty hours (`dutyStart`–`dutyEnd`). 11:30–12:00 fits a 08:00–12:00 doctor; 11:45–12:15 does not. A shift whose end is before its start (22:00–06:00) runs past midnight. No hours set = no limit. Checked on the screen and again on the server (`dutyError()`), on create and on every move. |
+| APPT-22 Doctor's own list | A doctor login sees only appointments whose `doctorId` matches the `doctorId` in their token. A doctor token without `doctorId` sees nothing (never everything). |
+| APPT-23 Doctor edits | A doctor may edit or cancel only their own appointments and cannot move one to another doctor. |
+| APPT-24 Start / open consultation | ▶ on a checked-in or in-progress appointment creates the consultation **for the appointment's doctor** (or reopens the linked one — never a duplicate) and opens it. Same code on the Appointments page and the Patient profile (`ConsultationLauncherService`). |
+| APPT-25 Edits keep encrypted text | Cancelling or editing re-encrypts **every** encrypted field (chief complaint, notes, cancel reason) with the row's new key, so nothing becomes unreadable. An explicit empty value still clears a field. See §17.8. |
+
 ## 6a. Outpatient (waiting list, referrals, follow-ups, doctor leave)
 
 **Purpose.** Everything around a clinic visit that is not the appointment itself: who is waiting for a slot, who was sent to another doctor, who must come back, and when a doctor is away.
@@ -652,6 +664,17 @@ Guard order: `authGuard` (token present, not expired) → `roleGuard(set)` → `
 
 ---
 
+### 8.x Rules added 2026-11-30 (Tiryaq tour)
+
+| Rule | What happens |
+|---|---|
+| CON-20 Who can create | `doctorId` is required, `doctorEmail` is not. An admin creates it for the appointment's doctor. A doctor may create only their own (compared by `doctorId`). |
+| CON-21 "My consultations" | A doctor's list is matched by the `doctorId` in their token (the old `?doctorEmail=` filter matched nothing). |
+| CON-22 Vital signs | Numbers only, one box per vital, in clinical units. Blood pressure 120/80 = systolic 120 + diastolic 80. Hard limits (refused): systolic 50–300, diastolic 30–200, heart rate 20–300, temperature 30–45 °C, SpO₂ (oxygen saturation) 50–100 %, respiratory rate 4–60, weight 0.5–500 kg, height 30–250 cm, pain 0–10. Also refused: diastolic ≥ systolic; only one of the two pressures; nothing entered; a non-number. Adult reference ranges only **flag** a value (red High / blue Low), never block. Source of truth: `consultation-form/vital-signs.config.ts` (screen) = `validateSection('vitalSigns')` (server). |
+| CON-23 Diagnosis and lab pickers | Search the official catalogues on the server: **ICD-10-CM** (International Classification of Diseases, 10th revision, Clinical Modification) FY2027 and **LOINC** (Logical Observation Identifiers Names and Codes) 2.83. The box shows which catalogue and version answered, or "Demo list — not for clinical use". See §17.9. |
+| CON-24 Sign-off | Needs a chief complaint and at least one **primary** diagnosis. Missing items return 422 with the reasons. The record is decrypted before these checks (it used to crash with 500). After sign-off the consultation is read-only (edits → 422) and its appointment becomes "completed". |
+| CON-25 Orders not yet sent on | Lab and radiology orders typed in a consultation are **not** sent to Laboratory / Radiology yet (RR-12 D-17). Prescriptions **do** reach Pharmacy. |
+
 ## 10. Pharmacy
 
 **Purpose.** Medication catalogue, stock, dispensing against prescriptions with clinical-safety checks, purchase orders, alerts.
@@ -688,6 +711,19 @@ Guard order: `authGuard` (token present, not expired) → `roleGuard(set)` → `
 **Open items.** Controlled-substance register; barcode scanning; supplier catalogue; automatic reorder.
 
 ---
+
+### 10.x Rules added 2026-11-30 (patient-safety fix)
+
+| Rule | What happens |
+|---|---|
+| PHA-20 Who | Pharmacy is for the **Pharmacists** role only (menu and server). Hospital admins cannot dispense — separation of duties. |
+| PHA-21 Allergy check reads real allergies | The patient's allergies are decrypted (only that field, only for the patient's own hospital) before the check. Before 2026-11-30 the check compared the medicine with ciphertext and **never warned**. |
+| PHA-22 What is compared | The catalogue name, generic name, stock name **and** the prescribed medication text, against each allergy (case-insensitive name match). "None", "NKDA" (no known drug allergies), "N/A" are not allergies. Allergies saved as a list or as older JSON text both work. |
+| PHA-23 Fails closed | If the allergy check cannot run, nothing is dispensed (503 "try again"). It used to skip silently. |
+| PHA-24 Override | A warning needs explicit confirmation **and** a doctor-approved document; otherwise 400. |
+| PHA-25 Limitation | Name match only — no drug families (penicillin → amoxicillin). Needs a drug-allergy database (RR-12 R-37). |
+| PHA-26 Queue | A prescription without a date no longer breaks the whole queue. |
+| PHA-27 Dispensing order | Catalog (medicine) → Inventory (receive stock: batch, expiry) → Prescriptions → Dispense from a stock line. Stock must cover the quantity. |
 
 ## 10a. Laboratory (catalogue, orders, samples, results, verification)
 
@@ -1302,6 +1338,16 @@ After rollback, the slug remains "reserved" in DDB with `status = rolledback`. T
 
 ---
 
+### 16.x Rules added 2026-11-26 → 2026-11-30
+
+| Rule | What happens |
+|---|---|
+| OPS-20 Staff roles | Operator "Add user" offers all 11 hospital roles: Admin, Doctors, Pharmacists, Developers, Nurses, Reception, LabTechs, Radiologists, Billing, HR, Stores. Never Operator. |
+| OPS-21 Password | The operator either **types** a password (show/hide, confirm box, live checklist: 12+ characters, upper case, lower case, digit, symbol, no leading/trailing space) or lets the server **generate** one. A typed password is never sent back; a generated one is shown once. Same rules on the server (`passwordProblems()`). |
+| OPS-22 First sign-in | "User must change the password at first sign-in" is ticked by default (`permanent: false`). Untick for test accounts. |
+| OPS-23 Clashes | Username and e-mail must be unique in the whole user pool (e-mail is a sign-in alias). Both are checked **before** anything is created → 409 with a clear message, never 500. Weak password → 400. |
+| OPS-24 Onboarding wizard | The admin e-mail and username (`admin-<slug>`) are checked before keys or rows are created, so a clash leaves nothing behind. Tip: use plus-addresses (`name+tiryaq@gmail.com`). Still open: the wizard's admin gets a permanent password (RR-12 D-19). |
+
 ## 16a. Patient portal
 
 **Purpose.** Let a patient see their own appointments, checked results, bills and forms, ask for an appointment, and sign a form — from home, with no access to anything else.
@@ -1467,6 +1513,18 @@ On the screen side, one generic page (`src/app/components/module-page/`) draws t
 Tests for the engine and each module run without AWS: `node scripts/module-tests/run.js`.
 
 ---
+
+### 17.8 Encrypted fields on update (rule since 2026-11-30)
+
+- An update that writes a **new data key** must re-encrypt **every** encrypted field of the row with that key, not only the changed ones. Otherwise the untouched fields stay locked with a key that is thrown away. Real-life picture: changing a lock means re-keying every drawer, not only the one you opened.
+- Objects and lists inside encrypted fields (chief complaint `{cc,…}`, diagnosis `[…]`) are stored with a marker and come back as objects and lists. Rows saved before the fix that hold JSON text are turned back into objects on read (examinations).
+- Any business rule that reads an encrypted field must decrypt first (sign-off, allergy check).
+
+### 17.9 Clinical code catalogues (since 2026-12-07)
+
+- Service: `GET /terminology/{icd10|loinc}?q=&limit=` and `GET /terminology/{catalog}/{code}` (Lambda `akwadona-terminology`, ICD-04 §3.31).
+- Search: words match at the start of a word, in any order; codes with or without the dot or dash (R509 → R50.9); LOINC synonyms (CBC); a local synonym table for regional terms (FBC, LFT, U&E, HTN, UTI…, `local.js`); common diagnoses first (`icd-common.js`, 70 codes checked against FY2027); most-ordered lab tests first (LOINC common-order rank).
+- Data: ICD-10-CM FY2027 (74,879 codes, US public domain); LOINC 2.83 (43,465 active orderable lab terms, free licence — the LOINC notice is returned and shown). Built by `scripts/terminology/build-catalog.js`; yearly update in OPS-08 §9. Without an import the service answers from small demo lists marked `demo: true`.
 
 ## 18. Configuration and constants register
 

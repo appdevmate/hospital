@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-OPS-08 |
 | **Document type** | Operations Runbook / Standard Operating Procedures (SOP) — deployment, release management, monitoring, backup and disaster recovery, environment setup |
-| **Version** | 1.5 |
+| **Version** | 1.6 |
 | **Status** | Approved |
 | **Classification** | Confidential — Internal |
 | **Owner** | Operations / On-call |
@@ -23,6 +23,7 @@
 | 1.3 | 2026-11-20 | Platform team | Four stacks; release verification gains the unit tests and the role-name check; §7 note on reminder e-mail (SES production access) |
 | 1.4 | 2026-11-20 | Platform team | Staff groups to create users in (incl. Stores); billing settings are CDK environment values |
 | 1.5 | 2026-11-21 | Platform team | Patient portal after deploy: portal-config.ts, first invitation, patient pool retained on teardown |
+| 1.6 | 2026-12-07 | Platform team | §9 code catalogues; §10 recover.ps1 changes, pool drift repair, password reset, tour accounts; identifiers from the 2026-11-26 rebuild |
 
 ## This document answers
 
@@ -128,10 +129,10 @@ Always re-verify before use. The frontend bucket name is CloudFormation-generate
 | CloudFormation stacks | `AkwadonaCoreStack`, `AkwadonaApiStack`, `AkwadonaModulesStack`, `AkwadonaMonitoringStack` | `aws cloudformation list-stacks --stack-status-filter CREATE_COMPLETE UPDATE_COMPLETE --query "StackSummaries[?starts_with(StackName,'Akwadona')].[StackName,StackStatus]" --output table` |
 | Frontend S3 bucket | `akwadonacdkstack-akwadonafrontendbucket*` (random suffix) | `aws s3 ls \| Select-String akwadonacdkstack-akwadonafrontendbucket` |
 | Documents S3 bucket | `akwadona-documents-483176634665-us-east-1` | fixed name — see CDK |
-| CloudFront distribution | `E1YOKWKHQNSPQW` → `d378t54x9p802t.cloudfront.net` | `aws cloudfront list-distributions --query "DistributionList.Items[?Aliases.Items[?@=='akwadona.com']].Id"` |
-| API Gateway | `https://ouohmmpi31.execute-api.us-east-1.amazonaws.com` (name `akwadona-api`) | `aws apigatewayv2 get-apis --query "Items[?Name=='akwadona-api'].ApiEndpoint"` |
-| Cognito pool | `us-east-1_YibFfEdDD` | `aws cognito-idp list-user-pools --max-results 10` |
-| App client | `6ndnfufmo100mq1rrmte7pqmhg` | matches `src/app.config.ts` |
+| CloudFront distribution | `E2XVPNUXFQV1OK` → `d2yxrohzvre7av.cloudfront.net` | `aws cloudfront list-distributions --query "DistributionList.Items[?Aliases.Items[?@=='akwadona.com']].Id"` |
+| API Gateway | `https://x8i8y1qv1k.execute-api.us-east-1.amazonaws.com` (name `akwadona-api`) | `aws apigatewayv2 get-apis --query "Items[?Name=='akwadona-api'].ApiEndpoint"` |
+| Cognito pool | `us-east-1_asLqjNYHF` | `aws cognito-idp list-user-pools --max-results 10` |
+| App client | `3gf7ro6u4hegd6btm511rrmhq7` | matches `src/app.config.ts` |
 | Account | `483176634665` | `aws sts get-caller-identity` |
 | Region | `us-east-1` | `aws configure get region` |
 
@@ -140,7 +141,7 @@ Always re-verify before use. The frontend bucket name is CloudFormation-generate
 | Profile name | Scope | Used for |
 |---|---|---|
 | `tiryaq-cdk` | `sts:AssumeRole` on CDK bootstrap roles (`cdk-hnb659fds-*`). No other perms. | `cdk deploy`, `cdk diff`, `cdk synth`. |
-| `hospital-deploy-user` | S3 PutObject/DeleteObject on frontend bucket + `kms:Encrypt` + `kms:GenerateDataKey` on data CMK + CloudFront CreateInvalidation on `E1YOKWKHQNSPQW` + `lambda:UpdateFunctionCode` on `akwadona-*`. | Frontend sync, invalidation, Lambda hot-patch. |
+| `hospital-deploy-user` | S3 PutObject/DeleteObject on frontend bucket + `kms:Encrypt` + `kms:GenerateDataKey` on data CMK + CloudFront CreateInvalidation on `E2XVPNUXFQV1OK` + `lambda:UpdateFunctionCode` on `akwadona-*`. | Frontend sync, invalidation, Lambda hot-patch. |
 | (admin) | Root or AdministratorAccess. | Cognito user admin, KMS key creation, break-glass. |
 
 Verify current profile: `aws sts get-caller-identity --profile <name>`.
@@ -194,13 +195,13 @@ If `$bucket` is empty, the stack was rebuilt and the suffix changed. STOP and in
 #### 6.3 Sync + invalidate
 ```powershell
 aws s3 sync "dist\verona-ng\browser" "s3://$bucket" --delete --profile hospital-deploy-user
-aws cloudfront create-invalidation --distribution-id E1YOKWKHQNSPQW --paths "/*" --profile hospital-deploy-user
+aws cloudfront create-invalidation --distribution-id E2XVPNUXFQV1OK --paths "/*" --profile hospital-deploy-user
 ```
 
 #### 6.4 Wait for invalidation + smoke test
 ```powershell
-$inv = (aws cloudfront list-invalidations --distribution-id E1YOKWKHQNSPQW --query "InvalidationList.Items[0].Id" --output text)
-while ((aws cloudfront get-invalidation --distribution-id E1YOKWKHQNSPQW --id $inv --query "Invalidation.Status" --output text) -eq "InProgress") {
+$inv = (aws cloudfront list-invalidations --distribution-id E2XVPNUXFQV1OK --query "InvalidationList.Items[0].Id" --output text)
+while ((aws cloudfront get-invalidation --distribution-id E2XVPNUXFQV1OK --id $inv --query "Invalidation.Status" --output text) -eq "InProgress") {
     Start-Sleep -Seconds 10
     Write-Host "Still invalidating…"
 }
@@ -356,13 +357,13 @@ aws lambda invoke --function-name cognito-pre-token-generation --payload '{"_war
 aws lambda list-functions --query "Functions[?starts_with(FunctionName,'akwadona-')].[FunctionName,Runtime]" --output text | Select-String "nodejs18"   # expect no output
 
 ## 4d. MFA state
-aws cognito-idp describe-user-pool --user-pool-id us-east-1_YibFfEdDD --query "UserPool.MfaConfiguration"   # "OPTIONAL"
+aws cognito-idp describe-user-pool --user-pool-id us-east-1_asLqjNYHF --query "UserPool.MfaConfiguration"   # "OPTIONAL"
 
 ## 4e. Documents bucket encryption
 aws s3api get-bucket-encryption --bucket akwadona-documents-483176634665-us-east-1 --query "ServerSideEncryptionConfiguration.Rules[0].ApplyServerSideEncryptionByDefault.SSEAlgorithm"   # "aws:kms"
 
 ## 4f. Stage throttle
-aws apigatewayv2 get-stage --api-id ouohmmpi31 --stage-name '$default' --query "DefaultRouteSettings"
+aws apigatewayv2 get-stage --api-id x8i8y1qv1k --stage-name '$default' --query "DefaultRouteSettings"
 ```
 
 #### Step 5 — functional smoke (5 min, in the browser)
@@ -725,7 +726,7 @@ If you see `AlreadyExistsException` the policy is in place — that's fine.
 ## The June 2026 teardown + rebuild changed it from `us-east-1_RACghntmS` (Tiryaq era).
 ## If the stack is torn down again, re-read the current value from
 ## `aws cognito-idp list-user-pools --max-results 10` before running this script.
-$poolId      = 'us-east-1_YibFfEdDD'
+$poolId      = 'us-east-1_asLqjNYHF'
 $emailConfig = '{"EmailSendingAccount":"DEVELOPER","From":"Akwadona <noreply@akwadona.com>","SourceArn":"arn:aws:ses:us-east-1:483176634665:identity/akwadona.com","ReplyToEmailAddress":"noreply@akwadona.com"}'
 
 aws cognito-idp update-user-pool --user-pool-id $poolId --email-configuration $emailConfig
@@ -946,3 +947,30 @@ cd akwadona-cdk; npx cdk deploy AkwadonaModulesStack --require-approval never; c
 The generated `akwadona-cdk/lambda/akwadona-terminology/data/*.json.gz` files are **not in git**
 (LOINC licence, size): re-run the import on any new deploy machine before deploying.
 Check: the picker shows e.g. "ICD-10-CM FY2027 · 7x,xxx codes".
+
+## 10. Rebuild, accounts and passwords — changes 2026-11-26 → 2026-12-07
+
+**recover.ps1**
+- Step 1b finds an issued certificate for `akwadona.com` + `*.akwadona.com`, or requests one and waits. The stack also defaults to the current one (`a244ac84-…`).
+- Step 3 never deletes Route 53 names with a label starting `_` (certificate validation, DKIM (DomainKeys Identified Mail)). If DKIM ever shows FAILED: `.\scripts\restore-dkim.ps1`.
+- Step 5 prints Cognito's real error. `auth.akwadona.com` is optional (RR-12 D-20).
+- Step 6 only **checks** the pre-token trigger. It must never call `update-user-pool` (EH-10 §5a rule 7).
+- Step 8: the operator password comes from `$env:AKW_OPERATOR_PASS` or a hidden prompt. It is never stored in the script or printed.
+- The last lines remind you to confirm the alarm e-mail subscription and check DKIM.
+
+**User-pool drift repair** — if a pool setting was changed outside CloudFormation: bump the `akwadona:settingsRev` tag value in `akwadona-core-stack.ts`, then `npx cdk deploy AkwadonaCoreStack`. Check:
+```powershell
+aws cognito-idp describe-user-pool --user-pool-id us-east-1_asLqjNYHF --query "UserPool.{Mfa:MfaConfiguration,MinLen:Policies.PasswordPolicy.MinimumLength,Threat:UserPoolAddOns.AdvancedSecurityMode,Tier:UserPoolTier,Trigger:LambdaConfig.PreTokenGenerationConfig.LambdaVersion}"
+```
+Expected: `OPTIONAL`, `12`, `ENFORCED`, `PLUS`, `V3_0`.
+
+**Reset any staff password** (hidden input, nothing printed — replace `<username>`):
+```powershell
+$sec = Read-Host "New password for <username>" -AsSecureString
+$p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+aws cognito-idp admin-set-user-password --user-pool-id us-east-1_asLqjNYHF --username <username> --password $p --permanent
+if ($LASTEXITCODE -eq 0) { "Password changed." }; $p = $null; $sec = $null
+```
+Add `aws cognito-idp admin-user-global-sign-out --user-pool-id us-east-1_asLqjNYHF --username <username>` to end the old sessions.
+
+**Tiryaq tour accounts (2026-12-07)** — tenant `tiryaq` (`T_9160bceb`): `admin-tiryaq` (Admin), `pharm-tiryaq` (Pharmacists). E-mails use plus-addresses of `appdevmate@gmail.com`. Passwords are held by the founder only.

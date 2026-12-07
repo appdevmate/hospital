@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-SAD-02 |
 | **Document type** | Solution Architecture Document — covers High-Level Design (HLD) and Low-Level Design (LLD) |
-| **Version** | 1.6 |
+| **Version** | 1.7 |
 | **Status** | Approved |
 | **Classification** | Confidential — Internal |
 | **Owner** | Solution Architect |
@@ -24,6 +24,7 @@
 | 1.4 | 2026-11-20 | Platform team | Appendix B: `akwadona-inpatient`, `akwadona-nursing`, `akwadona-emergency`, `akwadona-surgery`; Modules stack now 81 resources |
 | 1.5 | 2026-11-20 | Platform team | Appendix B: laboratory, radiology, billing, insurance, inventory Lambdas; Modules stack 146 resources; Cognito group Stores |
 | 1.6 | 2026-11-21 | Platform team | Batch 4: patient user pool + second authorizer (ADR-019); Appendix B: forms, hr, reports, portal Lambdas; Modules stack 203 resources |
+| 1.7 | 2026-12-07 | Platform team | Appendix B: akwadona-terminology; Appendix D: identifiers from the 2026-11-26 rebuild (patient pool, dead list) |
 
 ## This document answers
 
@@ -289,7 +290,7 @@ Everything below is defined in one of three files under `akwadona-cdk/lib/` (ADR
 | KMS key `alias/akwadona/audit` | `akwadonaAuditKey` | Encrypts the audit bucket + CloudTrail | Separate from the data key on purpose: a data-key compromise cannot touch the audit chain. |
 | KMS keys `alias/akwadona-tenant-<slug>` and `-hmac` | **not in CDK** | Per-hospital PHI key + per-hospital HMAC key | Created by the operator wizard (`akwadona-operator-console/index.js`, search `CreateKeyCommand`). Tagged `akwadona:tenantId`. ARNs stored on the hospital's `TENANT#<slug>` row. |
 | S3 `akwadona-access-logs-…` | `accessLogsBucket` | S3 + CloudFront service logs | SSE-S3 because those AWS services refuse KMS destinations. 7-year lifecycle. |
-| S3 `akwadona-audit-v7-…` | `auditBucket` | CloudTrail + exported app audit | KMS (audit key), **Object Lock compliance mode, 7 years** — nobody, including root, can delete within the window. |
+| S3 `akwadona-audit-v8-…` | `auditBucket` | CloudTrail + exported app audit | KMS (audit key), **Object Lock compliance mode, 7 years** — nobody, including root, can delete within the window. |
 | CloudTrail `akwadona-cloudtrail` | `trail` | Every control-plane call, multi-region, log-file validation | Also mirrored to CloudWatch Logs (1-year retention). |
 
 #### 4.1.2 Data
@@ -303,8 +304,8 @@ Everything below is defined in one of three files under `akwadona-cdk/lib/` (ADR
 
 | Resource | CDK symbol | Purpose | Notes |
 |---|---|---|---|
-| Cognito pool `akwadona-user-pool` (`us-east-1_YibFfEdDD`) | `userPool` | Every user of every hospital + platform staff | 12-char password policy, 3-day temp passwords, `preventUserExistenceErrors`, Advanced Security `FULL_FUNCTION`, device tracking, **MFA = OPTIONAL (TOTP)** since 2026-10-29 (was OFF). Custom attribute `custom:tenantId`. |
-| App client `Akwadona` (`6ndnfufmo100mq1rrmte7pqmhg`) | `appClient` | What the Angular app authenticates against | No secret. `USER_PASSWORD_AUTH` + SRP + custom flows. Access/ID tokens 1 h, refresh 30 d. |
+| Cognito pool `akwadona-user-pool` (`us-east-1_asLqjNYHF`) | `userPool` | Every user of every hospital + platform staff | 12-char password policy, 3-day temp passwords, `preventUserExistenceErrors`, Advanced Security `FULL_FUNCTION`, device tracking, **MFA = OPTIONAL (TOTP)** since 2026-10-29 (was OFF). Custom attribute `custom:tenantId`. |
+| App client `Akwadona` (`3gf7ro6u4hegd6btm511rrmhq7`) | `appClient` | What the Angular app authenticates against | No secret. `USER_PASSWORD_AUTH` + SRP + custom flows. Access/ID tokens 1 h, refresh 30 d. |
 | Groups `Admin`, `Developers`, `Doctors`, `Pharmacists`, `Operator` | `CfnUserPoolGroup` × 5 | Role source | `cognito:groups` claim. The frontend maps these to lowercase role names. |
 | Lambda `cognito-pre-token-generation` | `preTokenFn` | Stamps `tenantId`, `role`, `tenantSlug`, `doctorId` into the JWT | V3_0 trigger. Read-only on the table + `kms:GenerateMac` on tenant HMAC keys (to find a doctor by encrypted email). Kept warm by `PreTokenWarmerRule` every 5 min because Cognito kills triggers at 5 s. |
 | Cognito domain `akwadona-hospital` + custom `auth.akwadona.com` | `userPool.addDomain` (prefix only; custom domain was added by CLI, see `AKW-ADR-11 B.2`) | Token refresh endpoint | The user never sees a Cognito-hosted page. |
@@ -323,7 +324,7 @@ Everything below is defined in one of three files under `akwadona-cdk/lib/` (ADR
 | Resource | CDK symbol | Purpose | Notes |
 |---|---|---|---|
 | S3 frontend bucket (`akwadonacdkstack-akwadonafrontendbucket…`) | `siteBucket` | Angular build output | KMS, versioned, access-logged, OAC-only (no public access). |
-| CloudFront `E1YOKWKHQNSPQW` (`d378t54x9p802t.cloudfront.net`) | `distribution` | Serves the SPA on `akwadona.com` + `*.akwadona.com` | TLS 1.2 (2021) floor, redirect HTTP→HTTPS, managed `SECURITY_HEADERS` response policy, 403/404 → `index.html` for SPA routing, logs to the access-logs bucket. **No WAF attached** (edge stack disabled for cost). |
+| CloudFront `E2XVPNUXFQV1OK` (`d2yxrohzvre7av.cloudfront.net`) | `distribution` | Serves the SPA on `akwadona.com` + `*.akwadona.com` | TLS 1.2 (2021) floor, redirect HTTP→HTTPS, managed `SECURITY_HEADERS` response policy, 403/404 → `index.html` for SPA routing, logs to the access-logs bucket. **No WAF attached** (edge stack disabled for cost). |
 | ACM wildcard cert | `siteCert` (imported by ARN, created by CLI) | `*.akwadona.com` + apex | Lives in `us-east-1` by CloudFront rule; outside CDK so teardown keeps it. |
 | S3 documents bucket (`akwadona-documents-…`) | `documentsBucket` | Patient uploads via pre-signed URLs | **KMS (data key) since 2026-10-29**, was SSE-S3. CORS to the same allow-list. Only `documentManagerFn` has access. |
 | DNS | GoDaddy, not Route 53 | CNAMEs `www`, `tiryaq`, `alshifaa`, `auth` | See `AKW-OPS-08 §7` §3 for the GoDaddy workflow. |
@@ -355,7 +356,7 @@ Browser (tiryaq.akwadona.com)
   │  offline-queue.interceptor: online? send : queue in IndexedDB
   │  auth.interceptor: add Authorization: Bearer <accessToken>   (only for API + Cognito hosts)
   ▼
-API Gateway  ouohmmpi31                                    ~5 ms
+API Gateway  x8i8y1qv1k                                    ~5 ms
   │  stage throttle: 200 r/s / 500 burst  → 429 if exceeded
   │  CORS: Origin in allow-list?          → no ACAO header if not
   │  HttpJwtAuthorizer: signature, issuer, audience, expiry → 401 if any fail
@@ -655,7 +656,7 @@ Security note: plaintext DEKs in Lambda memory for ≤5 min is the same model th
 | Lambda ↔ Bedrock | Out | `InvokeModel`, Anthropic messages format | Inference profile `us.anthropic.claude-haiku-4-5-20251001-v1:0`, `max_tokens` 2000 | Non-JSON output → 502 to the user; transcript < 20 chars → 400 |
 | Cognito ↔ SES | Out | Cognito `DEVELOPER` e-mail sending through SES identity `akwadona.com` | DKIM-signed, `noreply@akwadona.com` | Sandbox cap 200/day until production access |
 | CloudWatch ↔ SNS | Out | Alarm actions | Topic `akwadona-alarms` | Subscription must be confirmed by e-mail |
-| GoDaddy DNS → CloudFront | In | CNAME | `<slug>` → `d378t54x9p802t.cloudfront.net` | Manual; wildcard alias on CloudFront covers any slug |
+| GoDaddy DNS → CloudFront | In | CNAME | `<slug>` → `d2yxrohzvre7av.cloudfront.net` | Manual; wildcard alias on CloudFront covers any slug |
 | External labs / PACS / FHIR | — | **Not implemented** | Roadmap (AKW-RR-12) | — |
 
 ---
@@ -766,7 +767,7 @@ Per-tenant overrides live on the `TENANT` row (`limits.rps`, `limits.dailyQuota`
 **Onboard a tenant**
 1. Operator wizard (`AKW-FS-03 §16.1`). It creates the two KMS keys (tagged), the TENANT row, the admin user.
 2. Add the slug to `tenantSlugs[]` in the CDK (CORS) and to `callbackUrls`/`logoutUrls`; redeploy.
-3. GoDaddy CNAME `<slug>` → `d378t54x9p802t.cloudfront.net` (wildcard alias on CloudFront already covers it).
+3. GoDaddy CNAME `<slug>` → `d2yxrohzvre7av.cloudfront.net` (wildcard alias on CloudFront already covers it).
 4. After the first successful week, add the new `tenantId` to `PROTECTED_TENANT_IDS` in the CDK so its keys can never be scheduled for deletion by the operator role.
 
 **Add a GSI**
@@ -801,9 +802,9 @@ Think of the guest register at a hotel chain. When you arrive, the front desk ch
 Our pool holds every tenant's users together. The `tenantId` on the token tells the backend which hospital this user belongs to.
 
 #### 1.4 Where in AWS Console
-`https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_YibFfEdDD/users`
+`https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_asLqjNYHF/users`
 
-The pool ID is `us-east-1_YibFfEdDD` as of 2026-10-04. If the stack was torn down, look it up again with `aws cognito-idp list-user-pools --max-results 10`.
+The pool ID is `us-east-1_asLqjNYHF` as of 2026-10-04. If the stack was torn down, look it up again with `aws cognito-idp list-user-pools --max-results 10`.
 
 #### 1.5 Where in our code
 - CDK (Cloud Development Kit) stack: `akwadona-cdk/lib/akwadona-core-stack.ts` — search for `new cognito.UserPool`. Note `mfa: cognito.Mfa.OPTIONAL` (was OFF until 2026-10-29) and `standardThreatProtectionMode: FULL_FUNCTION` (Advanced Security, billed per active user).
@@ -872,9 +873,9 @@ Imagine the main warehouse of a bookshop is in London. If a reader in Doha wants
 - Routes traffic for every tenant subdomain (`tiryaq.akwadona.com`, `alshifaa.akwadona.com`, `www.akwadona.com`) to the same bucket. The frontend reads the hostname to decide which hospital's logo to show.
 
 #### 3.4 Where in AWS Console
-`https://us-east-1.console.aws.amazon.com/cloudfront/v4/home#/distributions/E1YOKWKHQNSPQW`
+`https://us-east-1.console.aws.amazon.com/cloudfront/v4/home#/distributions/E2XVPNUXFQV1OK`
 
-Our distribution ID is `E1YOKWKHQNSPQW`; its raw domain is `d378t54x9p802t.cloudfront.net` (GoDaddy CNAMEs point here). `d6i7iwknkj0bg.cloudfront.net` was the Tiryaq-era distribution destroyed in the 2026-06-30 teardown — it was still in the CORS allow-list and Cognito callback URLs until the 2026-10-29 cleanup.
+Our distribution ID is `E2XVPNUXFQV1OK`; its raw domain is `d2yxrohzvre7av.cloudfront.net` (GoDaddy CNAMEs point here). `d6i7iwknkj0bg.cloudfront.net` was the Tiryaq-era distribution destroyed in the 2026-06-30 teardown — it was still in the CORS allow-list and Cognito callback URLs until the 2026-10-29 cleanup.
 
 #### 3.5 Where in our code
 - CDK distribution: `akwadona-cdk/lib/akwadona-core-stack.ts` — search for `new cloudfront.Distribution`.
@@ -1552,6 +1553,12 @@ Both are thin definition files on top of `_shared/module-kit.js`, which supplies
 
 ---
 
+##### `akwadona-terminology` (Modules stack, 2026-12-07)
+- **Purpose** — search ICD-10-CM diagnoses and LOINC lab tests for the clinical pickers (ADR-020).
+- **Routes** — `GET /terminology/{proxy+}` (staff authorizer) → ICD-04 §3.31.
+- **What it does** — loads `data/icd10cm.json.gz` + `data/loinc.json.gz` (or the demo lists) into memory at cold start; ranks matches (FS-03 §17.9).
+- **Side effects** — none. Role: CloudWatch Logs only. 1024 MB, 15 s timeout. Data built by `scripts/terminology/build-catalog.js`, not in git.
+
 ## Appendix C — Scalability report
 
 ## Akwadona — Scalability Proof + Capacity Plan
@@ -1827,18 +1834,22 @@ This is the spreadsheet-friendly answer for procurement teams.
 
 ## Appendix D — Live identifiers (verify before use — AKW-OPS-08 §2 has the commands)
 
+Rebuilt 2026-11-26 by `scripts/recover.ps1`. Values below are from that rebuild.
+
 | Item | Value |
 |---|---|
 | AWS account | `483176634665` |
 | Region | `us-east-1` |
 | CloudFormation stacks | `AkwadonaCoreStack`, `AkwadonaApiStack`, `AkwadonaModulesStack`, `AkwadonaMonitoringStack` (since 2026-11-20; `AkwadonaCdkStack` is the retired monolith) |
-| HTTP API | `ouohmmpi31` → `https://ouohmmpi31.execute-api.us-east-1.amazonaws.com` |
-| CloudFront distribution | `E1YOKWKHQNSPQW` → `d378t54x9p802t.cloudfront.net` |
-| Cognito user pool | `us-east-1_YibFfEdDD` (`akwadona-user-pool`) |
-| Cognito app client | `6ndnfufmo100mq1rrmte7pqmhg` |
+| HTTP API | `x8i8y1qv1k` → `https://x8i8y1qv1k.execute-api.us-east-1.amazonaws.com` |
+| CloudFront distribution | `E2XVPNUXFQV1OK` → `d2yxrohzvre7av.cloudfront.net` |
+| Cognito user pool | `us-east-1_asLqjNYHF` (`akwadona-user-pool`) |
+| Cognito app client | `3gf7ro6u4hegd6btm511rrmhq7` |
+| Patient user pool / client | `us-east-1_hrcr5BWe9` / `gv7ebaaotma76iekeg80uvao6` (ADR-019) |
+| Cognito custom domain | `auth.akwadona.com` not created (2026-11-26; sign-in does not use it — RR-12 D-20) |
 | DynamoDB table | `Hospital` |
 | Documents bucket | `akwadona-documents-483176634665-us-east-1` |
-| Audit bucket | `akwadona-audit-v7-483176634665-us-east-1` |
-| ACM certificate | `arn:aws:acm:us-east-1:483176634665:certificate/c03903c3-12c3-46dd-9d63-4e40a72bb2be` |
+| Audit bucket | `akwadona-audit-v8-483176634665-us-east-1` |
+| ACM certificate | `arn:aws:acm:us-east-1:483176634665:certificate/a244ac84-9894-4a07-831b-f2d93b975816` |
 | Alarm topic | `akwadona-alarms` (ARN in stack output `AlarmTopicArn`) |
-| Dead identifiers (do not use) | `jxz59jh15f`, `a2s6jk35d9` (old APIs); `d6i7iwknkj0bg`, `E1Z1ZKYM74LVA7` (old CloudFront); `us-east-1_RACghntmS`, `us-east-1_KkINt5vOF` (old pools); `5i94ivu752m12uivl62v99pu4`, `2nfjfipi8hri262pjohtpgl45q` (old clients) |
+| Dead identifiers (do not use) | `ouohmmpi31` (2026-11-09 API), `E1YOKWKHQNSPQW` / `d378t54x9p802t`, `us-east-1_YibFfEdDD`, `6ndnfufmo100mq1rrmte7pqmhg`, cert `c03903c3-…`, Cognito domain `d159y9slvqq7mv` (all from the 2026-11-09 rebuild; replaced 2026-11-26); `jxz59jh15f`, `a2s6jk35d9` (old APIs); `d6i7iwknkj0bg`, `E1Z1ZKYM74LVA7` (old CloudFront); `us-east-1_RACghntmS`, `us-east-1_KkINt5vOF` (old pools); `5i94ivu752m12uivl62v99pu4`, `2nfjfipi8hri262pjohtpgl45q` (old clients) |

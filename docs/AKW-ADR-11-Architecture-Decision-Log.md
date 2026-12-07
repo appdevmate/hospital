@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-ADR-11 |
 | **Document type** | Architecture Decision Records (ADR) + migration records + change log |
-| **Version** | 1.5 |
+| **Version** | 1.6 |
 | **Status** | Approved |
 | **Classification** | Internal |
 | **Owner** | Solution Architect |
@@ -23,6 +23,7 @@
 | 1.3 | 2026-11-20 | Platform team | ADR-017 (module kit + fourth stack `AkwadonaModulesStack`); ADR-006 note: helper sync is now auto-discovered |
 | 1.4 | 2026-11-20 | Platform team | ADR-018 (revision counter on every module-kit row) |
 | 1.5 | 2026-11-21 | Platform team | ADR-019 (separate patient user pool and a second JWT authorizer) |
+| 1.6 | 2026-12-07 | Platform team | ADR-020 (official code catalogues, terminology service); ADR-021 (fail closed, decrypt before rules, re-encrypt all fields) |
 
 ## This document answers
 
@@ -151,6 +152,12 @@
 
 ### ADR-019 — Patients sign in to a separate user pool, through a separate door
 **Status:** **Accepted and implemented 2026-11-21.** **Context:** The patient portal lets people outside the hospital read medical data. If patients were users of the staff pool, one mistake — a missing group check, a pre-token rule, a route without a role gate — would let a patient token reach staff routes and see other patients. **Decision:** (1) A second Cognito pool, `akwadona-patient-pool`: no self sign-up, e-mail sign-in, 12-character passwords, optional authenticator app; identity in two **immutable** custom attributes (`tenantId`, `patientId`) written only by the hospital at invitation; the portal app client may read but not write them. (2) A second HTTP API JWT authorizer bound to that pool and that client; only `/portal/{proxy+}` (GET, POST) uses it. All other routes keep the staff authorizer, so a patient token is refused by API Gateway before any Lambda runs, and a staff token is refused on `/portal`. (3) The portal Lambda checks the issuer and token use again, and that the account is not switched off. (4) Every portal answer is filtered by the two attributes; no patient id travels in a URL. (5) The Angular portal uses its own sign-in service, storage keys and `fetch` calls — not the staff interceptors. **Consequences:** Strong separation at three layers; patient accounts can have their own rules and e-mails. Cost: a second pool to operate and to recreate after a rebuild (`recover.ps1` writes the new client id into `portal-config.ts`; the pool is retained when the stack is deleted). Patient invitations use Cognito's own e-mail until SES is configured for this pool (R-34). **Alternatives rejected:** a `Patients` group in the staff pool (one missing check away from a breach); a magic link with no account (no way to switch access off; links leak).
+### ADR-020 — Official clinical code catalogues, searched on the server
+**Status:** **Accepted and implemented 2026-12-07.** **Context:** The diagnosis and lab pickers searched two hand-typed lists bundled into the page (140 ICD-10 codes, 50 lab tests, at least one wrong code). Real hospitals need the full official catalogues, kept current. **Decision:** A small read-only Lambda (`akwadona-terminology`, Modules stack) holds **ICD-10-CM** (International Classification of Diseases, 10th revision, Clinical Modification) and **LOINC** (Logical Observation Identifiers Names and Codes) in memory and answers searches (`/terminology/{catalog}`). The data is built from the official files by `scripts/terminology/build-catalog.js` and packaged with the function. The founder downloads the files; the LOINC licence is accepted by him personally; generated data stays out of git. Ranking adds two pieces of our own content: a local synonym table (FBC, LFT …) and a common-diagnoses list. **Alternatives:** (a) ship the full lists to the browser — about 3 MB per page load, no central update; (b) a public third-party search API — an outside dependency for a clinical screen; (c) DynamoDB — cost and code for data that changes twice a year. **Consequences:** One cold start loads 2.7 MB (≈0.3 s), then about 15 ms per search; yearly import is an operations task (OPS-08 §9, RR-12 R-38); demo lists answer until an import is done and say so on screen.
+
+### ADR-021 — Safety checks fail closed; decrypt before any rule reads data
+**Status:** **Accepted 2026-11-30.** **Context:** The pharmacy allergy check read encrypted allergies without decrypting (so it never warned) and skipped itself on any error. Consultation sign-off also read ciphertext. **Decision:** (1) Any business rule that reads an encrypted field decrypts it first. (2) A patient-safety check that cannot run **blocks** the action and says so (fail closed) — it never lets it through unchecked. (3) An update that writes a new data key re-encrypts every encrypted field (FS-03 §17.8). **Consequences:** Rare "try again" answers instead of silent unsafe success; each such rule has a regression test with encrypted fixtures.
+
 ---
 
 ## Part B — Migration records

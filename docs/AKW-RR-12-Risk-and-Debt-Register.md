@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-RR-12 |
 | **Document type** | Risk Register + Technical Debt Register + Product Backlog (single living register) |
-| **Version** | 1.7 |
+| **Version** | 1.8 |
 | **Status** | Approved |
 | **Classification** | Internal |
 | **Owner** | Founder (risk owner); Lead Engineer (debt owner) |
@@ -25,6 +25,7 @@
 | 1.5 | 2026-11-20 | Platform team | Batch 3: R-29 reduced (ADR-018, undo), R-30…R-32, D-15…D-18; counts refreshed |
 | 1.6 | 2026-11-21 | Platform team | Batch 4: R-33…R-36; counts refreshed |
 | 1.7 | 2026-11-21 | Platform team | R-30 closed (shared idempotency helper in the 22 older Lambdas); D-01 helper count |
+| 1.8 | 2026-12-07 | Platform team | R-37 (drug-family allergies, founder note), R-38; D-19…D-22; D-17 confirmed; §2a fixes from the Tiryaq tour |
 
 ## This document answers
 
@@ -135,6 +136,8 @@
 | R-34 | **Patient invitation e-mails go through Cognito's built-in sender** — about 50 messages a day, generic sender address, may land in spam | 4 | 2 | 8 | Invitations can be resent | Point the patient pool at SES `noreply@akwadona.com` (same as reminders, R-23) | Ops | Before first patient invitation |
 | R-35 | **Legal standing of electronic consent not reviewed** — drawn and typed signatures, witness rules and form wording have not been checked against Qatar law and each hospital's policy | 3 | 4 | **12** | Fingerprint proves the form was not changed; paper scan option; witness recorded | Counsel review of FRM-4…FRM-6; hospital's consent policy signed off per template | Founder | Before first clinical go-live |
 | R-36 | **Staff files hold personal data of employees** (address, phone, licence numbers) under the same encryption as patients, but outside the patient-data processes (DPIA, retention) | 2 | 3 | 6 | Encrypted; HR-only access; no salary or bank data | Add employee data to the DPIA (AKW-CCM-06) and a retention rule for terminated staff | DPO | Q1 2027 |
+| R-37 | **Drug-allergy check knows names, not drug families** — it warns for "penicillin" in "Penicillin V" but not for amoxicillin (also a penicillin). Noted by the founder 2026-12-07 to fix later | 3 | 5 | **15** | Allergy is decrypted and checked against four names; fails closed; override needs a doctor-approved document; pharmacist judgement | Licensed drug-allergy / drug-class database in the dispense check (separate project) | Founder | Before first clinical go-live |
+| R-38 | **Code catalogues go stale** — ICD-10-CM changes every 1 October (and 1 April); LOINC twice a year | 3 | 2 | 6 | Catalogue name and version shown under every picker | Yearly import (OPS-08 §9), add to the release calendar | Ops | Every 1 October |
 
 ## 2. Technical debt register
 
@@ -156,8 +159,30 @@
 | D-14 | Ward `genderPolicy` is stored but not enforced at admission (patient gender is not read) | Batch 2 scope | Rule exists only on paper | Read `gender` from the patient row in `beforeCreate` |
 | D-15 | A payer payment is recorded on the claim (Insurance) and again on the invoice (Billing, method "insurance") | Batch 3 scope | Double entry; the two can disagree | `record-payment` posts the payment line to the invoice |
 | D-16 | Two billing areas: the older per-patient payments / invoices pages (§13) and the new Billing module (§13a) | History | Users must know which one to use | Migrate old payment rows into invoices; retire the old pages and five Lambdas |
-| D-17 | Lab and imaging orders typed inside a consultation (§8) do not create orders in Laboratory / Radiology | Batch 3 scope | Double entry for doctors | On consultation sign-off, create `LAB_ORDER` / `RAD_ORDER` rows |
+| D-17 | Lab and imaging orders typed inside a consultation (§8) do not create orders in Laboratory / Radiology (confirmed on the Tiryaq tour 2026-12-07 — recommended next) | Batch 3 scope | Double entry for doctors | On consultation sign-off, create `LAB_ORDER` / `RAD_ORDER` rows |
 | D-18 | Prices in the lab and radiology catalogues are not linked to the Billing price list; nothing is charged automatically | Batch 3 scope | Manual invoicing | Charge capture: a verified result / performed study / bed day adds an invoice line |
+| D-19 | The onboarding wizard gives the new hospital admin a **permanent** password (no change forced at first sign-in) | History | Weak first-login hygiene | Wizard: `Permanent: false` — the sign-in page already supports "set a new password" (agreed: after the tour) |
+| D-20 | Cognito custom domain `auth.akwadona.com` not created after the 2026-11-26 rebuild | Deploy-script bug (fixed) | None today (sign-in does not use it) | Re-run recover Step 5 when wanted; it now prints Cognito's real error |
+| D-21 | Common-diagnosis ranking is a fixed list of 70 codes | First version | Ranking not tuned per hospital | Rank by each hospital's real usage counts |
+| D-22 | Browser tab icon is still the template's "V" | Template | Branding | Replace `favicon.ico` with an Akwadona icon |
+
+### 2a. Fixed during the Tiryaq go-live tour (2026-11-26 → 2026-12-07)
+
+Each fix has a regression test that fails on the old code (`scripts/module-tests`, 755 tests on 2026-12-07).
+
+| Area | Problem found | Fix |
+|---|---|---|
+| Deploy | recover.ps1 Step 6 called `update-user-pool` with one setting; AWS reset the others → threat protection OFF | Step 6 is read-only; pool re-applied via a `akwadona:settingsRev` tag (OPS-08 §10) |
+| Deploy | Operator password written in recover.ps1 and printed | `$env:AKW_OPERATOR_PASS` or a hidden prompt; never printed |
+| Deploy | Stale certificate ARN; DKIM records deleted by the CNAME clean-up | Certificate found or requested at run time; `_`-labels never deleted; `restore-dkim.ps1` |
+| Operator | Only 4 of 11 roles could be given; admin e-mail clash → 500 + alarm, slug left blocked | All roles; e-mail / username checked before anything is created (409) |
+| Backend | 4 Lambdas pointed at region `eu-north-1` → specialisations failed | Region from the runtime; test blocks hard-coded regions |
+| Appointments | Booking demanded `doctorEmail`; doctors saw / could edit nothing; duty hours not checked | `doctorId` everywhere; duty days **and** hours |
+| Encryption | Edits locked untouched fields with a discarded key (scrambled notes after cancel); objects came back as text | Re-encrypt all fields on a new key; object marker (FS-03 §17.8) |
+| Consultation | ▶ opened nothing; creation demanded `doctorEmail`; sign-off read ciphertext (500) | Shared launcher; `doctorId`; decrypt before sign-off checks |
+| Clinical codes | 140-code demo ICD list, 50-test lab list, wrong CRP code (10334-1 is CA-125) | Official ICD-10-CM FY2027 + LOINC 2.83 via the terminology service |
+| Pharmacy | **Allergy check compared with ciphertext — never warned** (penicillin dispensed to a penicillin-allergic test patient); skipped silently on errors | Decrypt allergies; check four names; fail closed (R-37 remains) |
+| Staff users | Password always generated | Typed or generated; force-change option; clear 409 / 400 errors |
 
 ## 3. Product backlog (from the former `AKW-RR-12-Risk-and-Debt-Register.md`)
 
@@ -200,7 +225,7 @@ $pad = $payload + ('=' * ((4 - ($payload.Length % 4)) % 4))
 $results = @{}
 $i = 0
 1..700 | ForEach-Object {
-    $code = curl.exe -s -o NUL -w "%{http_code}" -H "Authorization: Bearer $token" "https://ouohmmpi31.execute-api.us-east-1.amazonaws.com/patients?pageSize=1"
+    $code = curl.exe -s -o NUL -w "%{http_code}" -H "Authorization: Bearer $token" "https://x8i8y1qv1k.execute-api.us-east-1.amazonaws.com/patients?pageSize=1"
     if (-not $results.ContainsKey($code)) { $results[$code] = 0 }
     $results[$code]++
     $i++

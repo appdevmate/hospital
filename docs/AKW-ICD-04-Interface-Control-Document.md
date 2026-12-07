@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-ICD-04 |
 | **Document type** | Interface Control Document (ICD) — REST API contract |
-| **Version** | 1.6 |
+| **Version** | 1.7 |
 | **Status** | Approved |
 | **Classification** | Confidential — Internal; shareable with integration partners under NDA |
 | **Owner** | Lead Engineer |
@@ -24,6 +24,7 @@
 | 1.4 | 2026-11-20 | Platform team | Batch 2: §3.18 Inpatient, §3.19 Nursing, §3.20 Emergency, §3.21 Surgery |
 | 1.5 | 2026-11-20 | Platform team | Batch 3: §3.22 Laboratory, §3.23 Radiology, §3.24 Billing, §3.25 Insurance, §3.26 Inventory; §4 concurrency and replay conventions |
 | 1.6 | 2026-11-21 | Platform team | Batch 4: §3.27 Forms, §3.28 Staff (HR), §3.29 Reports, §3.30 Patient portal (patient authorizer) |
+| 1.7 | 2026-12-07 | Platform team | §3.31 terminology API; §3.32 operator add-user contract (typed/generated password, permanent flag, 409/400 rules) |
 
 ## This document answers
 
@@ -66,7 +67,7 @@
 | **TLS** | Transport Layer Security | The encryption that protects data travelling over the internet — the "S" in HTTPS. |
 | **URL** | Uniform Resource Locator | A web address. |
 
-**Contract summary.** Base URL `https://ouohmmpi31.execute-api.us-east-1.amazonaws.com`. Every route requires `Authorization: Bearer <Cognito access token>`; API Gateway rejects anything else with 401 before any code runs. JSON in, JSON out. Tenant scope is implicit from the token; a resource belonging to another tenant is **404**. Mutating calls should carry `X-Client-Request-Id` (UUID) for 24-hour idempotency. Rate limits: stage 200 r/s / 500 burst; per-tenant plan (AKW-SAD-02 §8.2) → 429 with `Retry-After`. CORS: allow-listed origins only (`localhost:4200`, the raw CloudFront domain, `akwadona.com`, `www`, each tenant subdomain); Lambdas never emit CORS headers.
+**Contract summary.** Base URL `https://x8i8y1qv1k.execute-api.us-east-1.amazonaws.com`. Every route requires `Authorization: Bearer <Cognito access token>`; API Gateway rejects anything else with 401 before any code runs. JSON in, JSON out. Tenant scope is implicit from the token; a resource belonging to another tenant is **404**. Mutating calls should carry `X-Client-Request-Id` (UUID) for 24-hour idempotency. Rate limits: stage 200 r/s / 500 burst; per-tenant plan (AKW-SAD-02 §8.2) → 429 with `Retry-After`. CORS: allow-listed origins only (`localhost:4200`, the raw CloudFront domain, `akwadona.com`, `www`, each tenant subdomain); Lambdas never emit CORS headers.
 
 ---
 
@@ -543,6 +544,30 @@ Two routes on the same API, with **different authorizers** (ADR-019).
 | POST | `/portal/forms/{formId}/sign` `{ readConfirmed: true, signerName, signatureData? }` | patient pool | the patient |
 
 A staff token on `/portal/*` and a patient token on any other route are refused by API Gateway (401). Details in AKW-FS-03 §16a.
+
+### 3.31 Clinical terminology (→ `akwadona-terminology`, Modules stack) — 2026-12-07
+
+Read-only code search for the diagnosis and lab-test pickers. Staff JWT (any hospital role or the operator). No patient data.
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/terminology/icd10?q=fever&limit=20` | `{ catalog: { catalog, name, version, demo, count, notice }, items: [{ code, display, synonyms?, rank? }] }` |
+| GET | `/terminology/loinc?q=cbc&limit=20` | same; LOINC items may carry `unit`; `catalog.notice` = the LOINC licence notice (must be shown) |
+| GET | `/terminology/{icd10\|loinc}/{code}` | `{ catalog, item }` or 404 |
+
+Rules: `q` ≤ 100 characters (400 if longer); `limit` 1–50 (default 20); unknown catalogue → 404; token without a hospital → 403; only GET (405). Answers carry `Cache-Control: private, max-age=3600`. Search rules: FS-03 §17.9.
+
+### 3.32 Operator — add a hospital user (changed 2026-11-30)
+
+`POST /operator/tenants/{slug}/users` `{ username, email, name, group, gender?, tempPassword?, permanent? }`
+
+- `group`: one of the 11 hospital roles (FS-03 OPS-20); `Operator` is refused (400).
+- `tempPassword` optional. If given it must meet the pool policy (12+, upper, lower, digit, symbol) → else 400 "Password needs …". If omitted the server generates one.
+- `permanent: false` = the user must set a new password at first sign-in.
+- Answer 201 `{ username, email, name, tenantId, group, permanent, passwordSource: 'typed'|'generated', tempPassword? }` — `tempPassword` **only** when generated.
+- 409 when the username or e-mail is already in the pool (checked before creating anything).
+
+`POST /operator/tenants` (onboarding wizard) also answers 409 — not 500 — for a taken admin e-mail or username, before any key or row is created.
 
 ## 4. Payload shapes (representative)
 

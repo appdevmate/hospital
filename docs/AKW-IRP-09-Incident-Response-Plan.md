@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-IRP-09 |
 | **Document type** | Incident Response Plan (IRP) — ITIL incident management + HIPAA §164.308(a)(6) / PDPPL / GDPR Art. 33–34 breach procedure |
-| **Version** | 1.2 |
+| **Version** | 1.3 |
 | **Status** | Approved |
 | **Classification** | Confidential — Internal; on-call must have offline access |
 | **Owner** | Security Officer |
@@ -20,6 +20,7 @@
 | 1.0 | 2026-10-30 | Platform team | Consolidated into the enterprise document set; live identifiers verified |
 | 1.1 | 2026-10-31 | Platform team | Added "This document answers" and "Abbreviations used in this document" blocks after document control |
 | 1.2 | 2026-11-09 | Platform team | ADR-013 stack split (Core / API / Monitoring); new post-rebuild identifiers; DNS corrected to Route 53 |
+| 1.3 | 2026-12-07 | Platform team | Commands use the identifiers from the 2026-11-26 rebuild |
 
 ## This document answers
 
@@ -140,16 +141,16 @@ Any hit on a `akwadona-tenant-*` key = SEV-1. The IAM DENY should have blocked i
 
 ### 5.3 Compromised credentials
 ```powershell
-aws cognito-idp admin-disable-user --user-pool-id us-east-1_YibFfEdDD --username <username>
-aws cognito-idp admin-user-global-sign-out --user-pool-id us-east-1_YibFfEdDD --username <username>
+aws cognito-idp admin-disable-user --user-pool-id us-east-1_asLqjNYHF --username <username>
+aws cognito-idp admin-user-global-sign-out --user-pool-id us-east-1_asLqjNYHF --username <username>
 ```
 
 ### 5.4 Full platform down
 ```powershell
 curl -I https://www.akwadona.com
-curl -I https://ouohmmpi31.execute-api.us-east-1.amazonaws.com/departments
-aws cloudfront get-distribution --id E1YOKWKHQNSPQW --query "Distribution.Status"
-aws cognito-idp describe-user-pool --user-pool-id us-east-1_YibFfEdDD --query "UserPool.Status"
+curl -I https://x8i8y1qv1k.execute-api.us-east-1.amazonaws.com/departments
+aws cloudfront get-distribution --id E2XVPNUXFQV1OK --query "Distribution.Status"
+aws cognito-idp describe-user-pool --user-pool-id us-east-1_asLqjNYHF --query "UserPool.Status"
 ```
 
 ## 6. Communication during the incident

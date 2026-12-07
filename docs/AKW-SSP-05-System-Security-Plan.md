@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-SSP-05 |
 | **Document type** | System Security Plan — NIST SP 800-18 structure; control families aligned to NIST SP 800-53 / HIPAA Security Rule |
-| **Version** | 1.7 |
+| **Version** | 1.8 |
 | **Status** | Approved |
 | **Classification** | Confidential — Internal; auditor copy on request |
 | **Owner** | Security Officer |
@@ -25,6 +25,7 @@
 | 1.5 | 2026-11-20 | Platform team | §8: 504 unit checks; concurrency, replay, card-number and field-redaction tests; batch 3 routes |
 | 1.6 | 2026-11-21 | Platform team | Patient portal controls (ADR-019); 631 unit checks; batch 4 routes in the attack suite |
 | 1.7 | 2026-11-21 | Platform team | Replay memory per hospital and encrypted in all Lambdas (R-30 closed); 654 unit checks; cross-tenant replay probe |
+| 1.8 | 2026-12-07 | Platform team | §9a security and patient-safety fixes from the Tiryaq tour |
 
 ## This document answers
 
@@ -195,7 +196,7 @@ Each control: **Implementation** (what is actually in place, with the code or co
 
 | ID | Control | Implementation | Status |
 |---|---|---|---|
-| AU-1 | Infrastructure audit | CloudTrail multi-region, log-file validation, to `akwadona-audit-v7-*` (KMS, Object Lock compliance 7 y) and CloudWatch Logs (1 y) | Implemented |
+| AU-1 | Infrastructure audit | CloudTrail multi-region, log-file validation, to `akwadona-audit-v8-*` (KMS, Object Lock compliance 7 y) and CloudWatch Logs (1 y) | Implemented |
 | AU-2 | Application audit | `AUDIT#` row on every create/update/delete in every module (actor, action, entity, encrypted before/after); operator actions audited separately | Implemented |
 | AU-3 | Access logs | CloudFront standard logs + S3 server access logs (frontend, documents) to `akwadona-access-logs-*` (7 y lifecycle) | Implemented |
 | AU-4 | Log protection | Object Lock compliance mode — not deletable by account admins within retention | Implemented |
@@ -995,3 +996,16 @@ into the "automated nightly isolation probe" the sales handbook promises.
 | R-13 | No AWS Config / GuardDuty / Security Hub | No continuous posture monitoring | Operations | After stack split |
 
 Full register with likelihood/impact scoring: AKW-RR-12.
+
+## 9a. Security and safety fixes — 2026-11-26 → 2026-12-07
+
+| Control | Finding | Status |
+|---|---|---|
+| Threat protection (Cognito) | Turned OFF on the live pool by a partial `update-user-pool` in recover.ps1 | Restored to ENFORCED; the script can no longer change the pool (OPS-08 §10) |
+| Secret handling | Operator password stored in recover.ps1 (also in git history) and printed | Removed; password changed; read from an environment variable or hidden prompt |
+| Staff passwords | Always generated; no forced change | Typed or generated; policy checked on the server; typed passwords never echoed; force-change on by default (FS-03 OPS-21/22) |
+| Patient safety | Pharmacy allergy check never warned (read ciphertext); skipped on error | Decrypts only the allergy field; fails closed (ADR-021); drug-family gap R-37 |
+| Data integrity | Edits made untouched encrypted fields unreadable | Every field re-encrypted with the new key (FS-03 §17.8) |
+| Availability / alarms | Caller mistakes returned 500 and fired the 5xx alarm | 409 / 400 before anything is created (EH-10 §5a rule 5) |
+| Least privilege | Terminology Lambda | Logs-only role: no table, no keys, no patient data |
+| Third-party content | LOINC licence | Accepted by the founder; notice shown on screen; data not in git |

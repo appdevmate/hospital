@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-EH-10 |
 | **Document type** | Engineering Handbook / Developer Playbook — onboarding, learning path, coding standards, front-end architecture, change checklists, test strategy and test plan |
-| **Version** | 1.7 |
+| **Version** | 1.8 |
 | **Status** | Approved |
 | **Classification** | Internal |
 | **Owner** | Lead Engineer |
@@ -25,6 +25,7 @@
 | 1.5 | 2026-11-20 | Platform team | Module-kit reference: view, ctx._undo, nextNumber, notify; module registry replaces hand-written routes and menu lines |
 | 1.6 | 2026-11-21 | Platform team | Module registry: pages with their own component (`load`); the patient portal is outside the staff app shell |
 | 1.7 | 2026-11-21 | Platform team | Older Lambdas: replay memory through `_shared/idempotency.js` |
+| 1.8 | 2026-12-07 | Platform team | §5a ten engineering rules from the Tiryaq tour; test and template-check commands |
 
 ## This document answers
 
@@ -371,7 +372,7 @@ Everything in this path is **read-only**. We are learning, not changing. If you 
 
 #### Day 1 — The front door (CloudFront + ACM + WAF)
 - **Read:** [`AKW-SAD-02-Solution-Architecture-Document.md`](AKW-SAD-02-Solution-Architecture-Document.md) §3, §4, §5.
-- **Look:** in the AWS console, go to CloudFront → `E1YOKWKHQNSPQW`. Click "Behaviors". Count how many. Click "Origins". Note which S3 bucket is the origin. Click "General" — note that **no WAF (Web Application Firewall) web ACL is attached** (it is disabled to save cost; see `AKW-SAD-02-Solution-Architecture-Document.md` §5 banner). Then open API Gateway → `akwadona-api` → Stages → `$default` → "Default route throttling" to see the 200 r/s / 500 burst limit that stands in for it.
+- **Look:** in the AWS console, go to CloudFront → `E2XVPNUXFQV1OK`. Click "Behaviors". Count how many. Click "Origins". Note which S3 bucket is the origin. Click "General" — note that **no WAF (Web Application Firewall) web ACL is attached** (it is disabled to save cost; see `AKW-SAD-02-Solution-Architecture-Document.md` §5 banner). Then open API Gateway → `akwadona-api` → Stages → `$default` → "Default route throttling" to see the 200 r/s / 500 burst limit that stands in for it.
 - **Draw:** a visitor's laptop on the left. An arrow to a box "CloudFront". Inside the box write "cached static files". Arrows from CloudFront to two boxes: "S3 bucket (origin)" and "API Gateway (origin)". Above CloudFront write "WAF filters here".
 - **Self-check:**
   - What does CloudFront serve from S3?
@@ -380,7 +381,7 @@ Everything in this path is **read-only**. We are learning, not changing. If you 
 
 #### Day 2 — The user register (Cognito)
 - **Read:** [`AKW-SAD-02-Solution-Architecture-Document.md`](AKW-SAD-02-Solution-Architecture-Document.md) §1. Then [`akwadona-cdk/lambda/akwadona-pretoken/index.js`](../akwadona-cdk/lambda/akwadona-pretoken/index.js) — read the whole file.
-- **Look:** AWS console → Cognito → `us-east-1_YibFfEdDD`. Look at "Users" (count them). Look at "Groups" (count them, note the names). Look at "App integration" → "App clients" (note the IDs). Look at "Sign-in" → "Pre token generation" (note which Lambda is attached).
+- **Look:** AWS console → Cognito → `us-east-1_asLqjNYHF`. Look at "Users" (count them). Look at "Groups" (count them, note the names). Look at "App integration" → "App clients" (note the IDs). Look at "Sign-in" → "Pre token generation" (note which Lambda is attached).
 - **Draw:** a sign-in flow: browser → Cognito (checks password) → Pre-token Lambda (adds tenantId + role) → browser gets JWT.
 - **Self-check:**
   - What claims are in a JWT after login?
@@ -773,7 +774,7 @@ Flow:
 ### 10. Auth architecture (see [`AKW-FS-03-Functional-Specification.md`](AKW-FS-03-Functional-Specification.md))
 
 - Custom Angular `/login` page replaces Cognito Hosted UI (Phase 1 Arabic + Phase 4 polish).
-- OIDC authority = `https://cognito-idp.us-east-1.amazonaws.com/us-east-1_YibFfEdDD` (JWT issuer).
+- OIDC authority = `https://cognito-idp.us-east-1.amazonaws.com/us-east-1_asLqjNYHF` (JWT issuer).
 - OAuth endpoints overridden to `https://auth.akwadona.com/oauth2/*` (branded URL bar — Stripe/Vercel pattern).
 - `skipUserInfo` + `renewUserInfoAfterTokenRenew: false` — JWT carries everything, no round-trip.
 - "Remember me" + silent refresh + language toggle on forgot-password page.
@@ -917,6 +918,23 @@ Flow:
 
 ---
 
+## 5a. Engineering rules learned on the Tiryaq tour (2026-11-26 → 2026-12-07)
+
+Read these before changing backend code. Each one came from a real bug.
+
+1. **Doctor = `doctorId`, never `doctorEmail`.** Rows store the doctor's ID (Step C.3). The token carries `doctorId` (pre-token Lambda). Compare IDs bare (strip `DOCTOR#`). A doctor token without `doctorId` sees nothing.
+2. **Decrypt before any rule reads a field** (ADR-021). Use the module's decrypt helper (`decryptExam()` in examinations, `getPatientAllergies()` in pharmacy).
+3. **New data key = re-encrypt every encrypted field** in the same write (FS-03 §17.8). `updatePatient` / `updateDoctor` write the whole row, so they are safe.
+4. **Safety checks fail closed** (ADR-021).
+5. **Caller mistakes are 4xx, never 5xx.** Cognito `UsernameExists` / `AliasExists` → 409; `InvalidPassword` → 400. Check uniqueness **before** creating keys or rows. A 5xx fires the `akwadona-api-5xx` alarm e-mail.
+6. **No hard-coded AWS region.** Use `process.env.AWS_REGION || 'us-east-1'`. Test `regions.test.js` fails otherwise.
+7. **Never call `update-user-pool` with only some settings** — AWS resets the rest to defaults. Change the pool in CDK; to force CloudFormation to re-apply it, bump the `akwadona:settingsRev` tag (core stack).
+8. **Audit "who" = the signed-in caller** (`caller.email`), never a value from the request body.
+9. **Every fix gets a regression test that fails on the old code.** Check it: copy the file, `git show HEAD:<file> > <file>`, run the tests, put the new file back.
+10. **Update the AKW docs in the same change** (FS-03 rule rows, RR-12 risks/debts, ICD-04 contracts, OPS-08 steps). Future work reads the docs, not the code.
+
+Unit tests: `node scripts/module-tests/run.js` — 755 tests on 2026-12-07, no AWS needed. Angular templates: `npx ngc -p tsconfig.app.json --noEmit` (a full `ng build` needs the Windows build tool).
+
 ## 6. Test strategy and manual test plan
 
 ### 6.1 Strategy
@@ -1035,7 +1053,7 @@ SELECT * FROM "Hospital" WHERE PK = 'CALENDAR#<calendarId>' AND begins_with(SK, 
 ```
 Expected: duty shift events with `description = 'DUTY_SHIFT'`, `color = '#10B981'`, `EntityType = 'CALENDAR_EVENT'`
 
-**Verify in DevTools Network tab:** calendar calls now hit `https://ouohmmpi31.execute-api.us-east-1.amazonaws.com/calendars` (the Akwadona API) with an `Authorization: Bearer ...` header — NOT the old `od8gx8kld8…` endpoint with an `x-api-key` header.
+**Verify in DevTools Network tab:** calendar calls now hit `https://x8i8y1qv1k.execute-api.us-east-1.amazonaws.com/calendars` (the Akwadona API) with an `Authorization: Bearer ...` header — NOT the old `od8gx8kld8…` endpoint with an `x-api-key` header.
 
 ---
 
@@ -1404,7 +1422,7 @@ Expected: rows with the actor email matching the admin who performed the change
 - In a separate browser tab, run from DevTools console (anywhere outside the allow-list):
 
 ```js
-fetch('https://ouohmmpi31.execute-api.us-east-1.amazonaws.com/pharmacy/alerts', {
+fetch('https://x8i8y1qv1k.execute-api.us-east-1.amazonaws.com/pharmacy/alerts', {
   method: 'OPTIONS',
   headers: { 'Origin': 'https://evil.example', 'Access-Control-Request-Method': 'GET' }
 }).then(r => console.log('status', r.status, 'allow-origin', r.headers.get('access-control-allow-origin')));
@@ -1805,7 +1823,7 @@ Findings from the comprehensive review of June 2026.
 | "Doctor already has an appointment …" on first try | Genuine overlap with another row | Pick a different time. |
 | "email already exists" on doctor create | Orphan EMAIL/QID/PHONE lock from a previous failed attempt | `node scripts/cleanup-doctor-locks.js`. |
 | New tab opens akwadona.com root instead of the deep link | Cognito hosted UI strips deep links | Already handled — `authGuard` saves `returnUrl` in localStorage and the AppComponent fallback navigates to it after sign-in. |
-| Login from `www.akwadona.com` fails with S3 `AccessDenied` | DNS for `www` was pointed at S3 not CloudFront | Now fixed — `www` CNAME to `d378t54x9p802t.cloudfront.net`. |
+| Login from `www.akwadona.com` fails with S3 `AccessDenied` | DNS for `www` was pointed at S3 not CloudFront | Now fixed — `www` CNAME to `d2yxrohzvre7av.cloudfront.net`. |
 
 ---
 

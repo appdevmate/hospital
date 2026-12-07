@@ -4,7 +4,7 @@
 |---|---|
 | **Document ID** | AKW-SO-01 |
 | **Document type** | Solution Overview (Executive Summary + Glossary) |
-| **Version** | 1.3 |
+| **Version** | 1.4 |
 | **Status** | Approved |
 | **Classification** | Internal — shareable with prospects under NDA |
 | **Owner** | Founder / Product |
@@ -21,6 +21,7 @@
 | 1.1 | 2026-10-31 | Platform team | Added "This document answers" and "Abbreviations used in this document" blocks after document control |
 | 1.2 | 2026-11-09 | Platform team | ADR-013 stack split (Core / API / Monitoring); new post-rebuild identifiers; DNS corrected to Route 53 |
 | 1.3 | 2026-11-20 | Platform team | Four CloudFormation stacks (ADR-017) |
+| 1.4 | 2026-12-07 | Platform team | Identifiers from the 2026-11-26 rebuild |
 
 ## This document answers
 
@@ -267,7 +268,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **What it is:** The single public HTTPS endpoint in front of all our Lambdas. It routes incoming HTTP requests to the right Lambda.
 - **Why it exists (objective):** to enforce shared concerns once (CORS, JWT validation, rate limiting, logging, TLS termination) instead of each Lambda re-implementing them.
 - **Real-life example:** A hotel reception desk. Every visitor passes through reception, gets verified, then is sent to the right floor.
-- **How Akwadona uses it:** one HTTP API (`ouohmmpi31.execute-api.us-east-1.amazonaws.com`, name `akwadona-api`) with a JWT authorizer attached to every route — there are no unauthenticated routes. Since 2026-10-29 the `$default` stage also enforces a 200 req/s sustained / 500 burst throttle before any Lambda runs.
+- **How Akwadona uses it:** one HTTP API (`x8i8y1qv1k.execute-api.us-east-1.amazonaws.com`, name `akwadona-api`) with a JWT authorizer attached to every route — there are no unauthenticated routes. Since 2026-10-29 the `$default` stage also enforces a 200 req/s sustained / 500 burst throttle before any Lambda runs.
 
 #### 3.3 DynamoDB
 
@@ -288,14 +289,14 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **What it is:** Amazon's network of "edge servers" spread across hundreds of cities. Copies of our files live at every edge.
 - **Why it exists (objective):** to make web pages load fast for users no matter where they are in the world. Without CloudFront, every doctor in Qatar would download our JS files from Virginia → slow.
 - **Real-life example:** Instead of shipping pizza from Italy to every customer worldwide, Domino's opens a branch in every major city. The customer picks up locally.
-- **How Akwadona uses it:** one CloudFront distribution (`E1YOKWKHQNSPQW`) caches the Angular app. A doctor in Doha gets the app from the Bahrain or Mumbai edge in milliseconds.
+- **How Akwadona uses it:** one CloudFront distribution (`E2XVPNUXFQV1OK`) caches the Angular app. A doctor in Doha gets the app from the Bahrain or Mumbai edge in milliseconds.
 
 #### 3.6 Cognito
 
 - **What it is:** Amazon's user-management and login service.
 - **Why it exists (objective):** so we don't have to build our own login system (which is hard to do safely). Cognito handles password storage, password resets, multi-factor auth, social login, and OAuth2/OIDC.
 - **Real-life example:** A passport office. Every user gets an account once. To enter the country, they show their passport (JWT) which the passport office issued.
-- **How Akwadona uses it:** one User Pool (`us-east-1_YibFfEdDD`, name `akwadona-user-pool`). All hospital users + Akwadona staff live in it. Five groups decide the role: `Admin`, `Developers`, `Doctors`, `Pharmacists`, `Operator`. The login page is the app's own screen at `<tenant>.akwadona.com/login` (custom Angular login calling Cognito's InitiateAuth API); `auth.akwadona.com` is the Cognito custom domain used for token refresh. Password policy: 12+ chars, all classes; temp passwords expire in 3 days; Advanced Security (threat protection) is on.
+- **How Akwadona uses it:** one User Pool (`us-east-1_asLqjNYHF`, name `akwadona-user-pool`). All hospital users + Akwadona staff live in it. Five groups decide the role: `Admin`, `Developers`, `Doctors`, `Pharmacists`, `Operator`. The login page is the app's own screen at `<tenant>.akwadona.com/login` (custom Angular login calling Cognito's InitiateAuth API); `auth.akwadona.com` is the Cognito custom domain used for token refresh. Password policy: 12+ chars, all classes; temp passwords expire in 3 days; Advanced Security (threat protection) is on.
 
 #### 3.7 KMS — Key Management Service
 
@@ -348,7 +349,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **Why it exists (objective):** to let the backend trust a request's identity claims without calling Cognito on every single API call. The signature proves the claims are real.
 - **Real-life example:** A passport with a tamper-evident hologram. The border officer doesn't call your home country every time — the hologram alone is proof.
 - **How Akwadona uses it:** Cognito issues a JWT after sign-in. The browser sends it on every API request in the `Authorization: Bearer …` header. API Gateway verifies the signature; the Lambda reads the claims.
-- **See in AWS Console:** [Cognito user pool `us-east-1_YibFfEdDD` → App integration → Token customization](https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_YibFfEdDD/app-integration?region=us-east-1). The pre-token Lambda that stamps `tenantId` + `doctorId` into the JWT is linked from the "Pre token generation" trigger panel on that same page.
+- **See in AWS Console:** [Cognito user pool `us-east-1_asLqjNYHF` → App integration → Token customization](https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_asLqjNYHF/app-integration?region=us-east-1). The pre-token Lambda that stamps `tenantId` + `doctorId` into the JWT is linked from the "Pre token generation" trigger panel on that same page.
 
 #### 4.2 PHI — Protected Health Information
 
@@ -384,7 +385,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **Real-life example:** Sending a letter in a sealed armored car instead of an open postcard.
 - **How Akwadona uses it:** every URL is HTTPS. The certificate is issued by ACM. CloudFront and API Gateway enforce TLS 1.2 minimum.
 - **Diagram:** [`images/4.4-in-transit-and-4.5-tls-https.svg`](images/4.4-in-transit-and-4.5-tls-https.svg) — the full TLS handshake, step by step.
-- **See in AWS Console:** [ACM → Certificates (us-east-1)](https://us-east-1.console.aws.amazon.com/acm/home?region=us-east-1#/certificates/list) — look for `*.akwadona.com` wildcard. Enforcement lives on the [CloudFront distribution `E1YOKWKHQNSPQW` → Behaviors → "Viewer protocol policy"](https://us-east-1.console.aws.amazon.com/cloudfront/v4/home#/distributions/E1YOKWKHQNSPQW) ("Redirect HTTP to HTTPS", "Minimum TLS 1.2").
+- **See in AWS Console:** [ACM → Certificates (us-east-1)](https://us-east-1.console.aws.amazon.com/acm/home?region=us-east-1#/certificates/list) — look for `*.akwadona.com` wildcard. Enforcement lives on the [CloudFront distribution `E2XVPNUXFQV1OK` → Behaviors → "Viewer protocol policy"](https://us-east-1.console.aws.amazon.com/cloudfront/v4/home#/distributions/E2XVPNUXFQV1OK) ("Redirect HTTP to HTTPS", "Minimum TLS 1.2").
 
 #### 4.6 Hashing
 
@@ -393,7 +394,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **Real-life example:** A blender. Apple goes in, apple sauce comes out. You cannot un-blend.
 - **How Akwadona uses it:** passwords are hashed by Cognito (we never see them). Some non-searchable identifiers are also hashed.
 - **Diagram:** [`images/4.6-hashing-and-4.7-hmac.svg`](images/4.6-hashing-and-4.7-hmac.svg) — hashing is the LEFT half of the diagram.
-- **See in AWS Console:** [Cognito user pool `us-east-1_YibFfEdDD` → Sign-in](https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_YibFfEdDD/sign-in?region=us-east-1). The hashing happens inside Cognito — there is no raw-password view by design.
+- **See in AWS Console:** [Cognito user pool `us-east-1_asLqjNYHF` → Sign-in](https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_asLqjNYHF/sign-in?region=us-east-1). The hashing happens inside Cognito — there is no raw-password view by design.
 
 #### 4.7 HMAC — Hash-based Message Authentication Code
 
@@ -445,7 +446,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **Why it exists (objective):** to give a single, widely-implemented way for apps to use a central login provider. Reuse standardized libraries instead of inventing custom auth.
 - **Real-life example:** An international visa standard. Every country reads the same kind of visa stamp. No country invents their own format.
 - **How Akwadona uses it:** Cognito speaks OIDC. The Angular app uses an OIDC library (`angular-auth-oidc-client`) to talk to it.
-- **See in AWS Console:** [Cognito user pool `us-east-1_YibFfEdDD` → App integration → App clients](https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_YibFfEdDD/app-integration?region=us-east-1). The app client "OpenID Connect scopes" row lists the scopes we request (`openid`, `profile`, `email`).
+- **See in AWS Console:** [Cognito user pool `us-east-1_asLqjNYHF` → App integration → App clients](https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_asLqjNYHF/app-integration?region=us-east-1). The app client "OpenID Connect scopes" row lists the scopes we request (`openid`, `profile`, `email`).
 
 #### 4.13 OAuth2
 
@@ -453,7 +454,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **Why it exists (objective):** to delegate access without sharing credentials. Example: "Let Calendly read my Google Calendar" — Calendly never sees your Google password.
 - **Real-life example:** Hotel valet key — a special car key that can park your car but cannot open the trunk or glovebox.
 - **How Akwadona uses it:** as the protocol underneath OIDC. We use the "Authorization Code with PKCE" flow.
-- **See in AWS Console:** same page as 4.12 — [Cognito → App integration → App clients](https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_YibFfEdDD/app-integration?region=us-east-1). The "OAuth 2.0 grant types" checkboxes (we check "Authorization code grant") and the "Allowed callback URLs" live on the client's detail page.
+- **See in AWS Console:** same page as 4.12 — [Cognito → App integration → App clients](https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_asLqjNYHF/app-integration?region=us-east-1). The "OAuth 2.0 grant types" checkboxes (we check "Authorization code grant") and the "Allowed callback URLs" live on the client's detail page.
 
 #### 4.14 SSO — Single Sign-On
 
@@ -461,7 +462,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **Why it exists (objective):** so users don't have 10 passwords for 10 internal apps.
 - **Real-life example:** A corporate badge that opens every door in the building.
 - **How Akwadona uses it:** today, the same Cognito sign-in covers the tenant app, the admin panel, and the operator console. Future: SAML federation with hospital IdPs.
-- **See in AWS Console:** [Cognito user pool `us-east-1_YibFfEdDD` → Users](https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_YibFfEdDD/users?region=us-east-1) — one record per human, used across every Akwadona surface. The "Identity providers" tab is where a hospital's SAML IdP would be added (none configured yet).
+- **See in AWS Console:** [Cognito user pool `us-east-1_asLqjNYHF` → Users](https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_asLqjNYHF/users?region=us-east-1) — one record per human, used across every Akwadona surface. The "Identity providers" tab is where a hospital's SAML IdP would be added (none configured yet).
 
 #### 4.15 MFA — Multi-Factor Authentication
 
@@ -469,7 +470,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **Why it exists (objective):** passwords get phished. A second factor (SMS code, authenticator app) blocks attackers who steal passwords.
 - **Real-life example:** ATM withdrawal needs both the card AND the PIN.
 - **How Akwadona uses it:** Cognito supports TOTP (authenticator-app) MFA. **Current state:** MFA was switched OFF in a prior step and is set to OPTIONAL as of the 2026-10-29 change — any user can enrol an authenticator app, nobody is forced yet. Making it REQUIRED for the Operator and Admin groups is the open product decision (see `AKW-SAD-02` §9).
-- **See in AWS Console:** [Cognito user pool `us-east-1_YibFfEdDD` → Sign-in experience → Multi-factor authentication](https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_YibFfEdDD/sign-in?region=us-east-1). Shows which MFA methods are allowed and whether MFA is Optional / Required.
+- **See in AWS Console:** [Cognito user pool `us-east-1_asLqjNYHF` → Sign-in experience → Multi-factor authentication](https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_asLqjNYHF/sign-in?region=us-east-1). Shows which MFA methods are allowed and whether MFA is Optional / Required.
 
 #### 4.16 CORS — Cross-Origin Resource Sharing
 
@@ -524,7 +525,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **What it is:** A documented set of endpoints (URLs) that one program calls to use another program's features.
 - **Why it exists (objective):** so programs can talk without humans in the middle. The browser calls our API to add a patient; no human types in the database.
 - **Real-life example:** A restaurant menu. The diner orders by number; the kitchen knows what to make. The menu is the contract.
-- **How Akwadona uses it:** we expose ~70 route+method pairs under `ouohmmpi31.execute-api.us-east-1.amazonaws.com/*` (see `AKW-ICD-04-Interface-Control-Document.md`).
+- **How Akwadona uses it:** we expose ~70 route+method pairs under `x8i8y1qv1k.execute-api.us-east-1.amazonaws.com/*` (see `AKW-ICD-04-Interface-Control-Document.md`).
 - **See in AWS Console:** [API Gateway → APIs (us-east-1)](https://us-east-1.console.aws.amazon.com/apigateway/main/apis?region=us-east-1) — look for the HTTP API named with `akwadona` in it; open "Routes" to see every endpoint.
 
 #### 4.23 REST
@@ -541,7 +542,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **Why it exists (objective):** HTTP gives a standard way for browsers and servers to exchange data. HTTPS adds encryption.
 - **Real-life example:** HTTP = postcard. HTTPS = sealed armored envelope.
 - **How Akwadona uses it:** only HTTPS. HTTP redirects to HTTPS at the CloudFront layer.
-- **See in AWS Console:** [CloudFront distribution `E1YOKWKHQNSPQW` → Behaviors](https://us-east-1.console.aws.amazon.com/cloudfront/v4/home#/distributions/E1YOKWKHQNSPQW) — the "Viewer protocol policy" column shows "Redirect HTTP to HTTPS" on every behavior.
+- **See in AWS Console:** [CloudFront distribution `E2XVPNUXFQV1OK` → Behaviors](https://us-east-1.console.aws.amazon.com/cloudfront/v4/home#/distributions/E2XVPNUXFQV1OK) — the "Viewer protocol policy" column shows "Redirect HTTP to HTTPS" on every behavior.
 
 #### 4.25 DNS / CNAME
 
@@ -549,7 +550,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **Why it exists (objective):** humans remember names; computers need numeric IPs. DNS translates between them.
 - **Real-life example:** A phone book — you look up "Pizza Hut" and find the phone number.
 - **How Akwadona uses it:** GoDaddy hosts our DNS. CNAMEs route `auth.akwadona.com` → Cognito's CloudFront, `www.akwadona.com` → our CloudFront.
-- **See in AWS Console:** no page — DNS lives at **GoDaddy** (`https://dcc.godaddy.com/domains/manage/akwadona.com/dns`). The AWS side is only the target: the CloudFront distribution [`E1YOKWKHQNSPQW`](https://us-east-1.console.aws.amazon.com/cloudfront/v4/home#/distributions/E1YOKWKHQNSPQW) ("Alternate domain names" lists the CNAMEs GoDaddy must point here).
+- **See in AWS Console:** no page — DNS lives at **GoDaddy** (`https://dcc.godaddy.com/domains/manage/akwadona.com/dns`). The AWS side is only the target: the CloudFront distribution [`E2XVPNUXFQV1OK`](https://us-east-1.console.aws.amazon.com/cloudfront/v4/home#/distributions/E2XVPNUXFQV1OK) ("Alternate domain names" lists the CNAMEs GoDaddy must point here).
 
 #### 4.26 CDN — Content Delivery Network
 
@@ -557,7 +558,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **Why it exists (objective):** to cut latency. Visiting Italy on vacation but loading a US website would be slow without a CDN.
 - **Real-life example:** Domino's branches in every city, instead of one pizza shop in Italy.
 - **How Akwadona uses it:** CloudFront is our CDN.
-- **See in AWS Console:** [CloudFront distribution `E1YOKWKHQNSPQW`](https://us-east-1.console.aws.amazon.com/cloudfront/v4/home#/distributions/E1YOKWKHQNSPQW) — the "Origins" tab shows what it caches from, "Behaviors" shows the cache policies.
+- **See in AWS Console:** [CloudFront distribution `E2XVPNUXFQV1OK`](https://us-east-1.console.aws.amazon.com/cloudfront/v4/home#/distributions/E2XVPNUXFQV1OK) — the "Origins" tab shows what it caches from, "Behaviors" shows the cache policies.
 
 #### 4.27 SPA — Single-Page Application
 
@@ -573,7 +574,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **Why it exists (objective):** to give the convenience of mobile apps without going through app stores. The "service worker" is the background script that caches files and intercepts network calls.
 - **Real-life example:** Google Docs offline — you can keep editing without internet, syncs back when online.
 - **How Akwadona uses it:** the Angular Service Worker (`ngsw`) caches the app shell so it loads fast on second visit. Offline mode lets doctors keep creating consultations during network outages.
-- **See in AWS Console:** no page — the service worker runs inside the user's browser. The files it caches come from [CloudFront `E1YOKWKHQNSPQW`](https://us-east-1.console.aws.amazon.com/cloudfront/v4/home#/distributions/E1YOKWKHQNSPQW); the offline queue is in the browser's IndexedDB.
+- **See in AWS Console:** no page — the service worker runs inside the user's browser. The files it caches come from [CloudFront `E2XVPNUXFQV1OK`](https://us-east-1.console.aws.amazon.com/cloudfront/v4/home#/distributions/E2XVPNUXFQV1OK); the offline queue is in the browser's IndexedDB.
 
 #### 4.29 Bearer Token / Access Token / Refresh Token / ID Token
 
@@ -585,7 +586,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **Why it exists (objective):** short-lived access tokens limit damage if stolen; refresh tokens let users stay logged in for weeks.
 - **Real-life example:** Access token = day pass for an amusement park. ID token = your name written on the pass. Refresh token = a season ticket that lets you renew the day pass each morning without re-buying.
 - **How Akwadona uses it:** browser stores all three in localStorage + sessionStorage. Access token goes on every API call.
-- **See in AWS Console:** [Cognito user pool `us-east-1_YibFfEdDD` → App integration → App clients](https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_YibFfEdDD/app-integration?region=us-east-1). Open our app client → "Token expiration" section shows Access (60 min), ID (60 min), Refresh (30 days) lifetimes.
+- **See in AWS Console:** [Cognito user pool `us-east-1_asLqjNYHF` → App integration → App clients](https://us-east-1.console.aws.amazon.com/cognito/v2/idp/user-pools/us-east-1_asLqjNYHF/app-integration?region=us-east-1). Open our app client → "Token expiration" section shows Access (60 min), ID (60 min), Refresh (30 days) lifetimes.
 
 #### 4.30 Session / Cookie / localStorage / sessionStorage
 
@@ -676,7 +677,7 @@ Each entry has: **What it is** → **Why it exists** → **Real-life example** �
 - **Why it exists (objective):** different problems need different tools. AES for bulk data, RSA for trust + signatures.
 - **Real-life example:** AES = a normal house lock (same key opens and closes). RSA = a mailbox slot (anyone can drop letters in via the public slot; only the owner with the private key can take them out).
 - **How Akwadona uses it:** AES-256-GCM for envelope encryption. RSA-256 for Cognito's JWT signatures.
-- **See in AWS Console:** AES: open any [KMS data key `alias/akwadona-tenant-*`](https://us-east-1.console.aws.amazon.com/kms/home?region=us-east-1#/kms/keys) — "Key spec" field reads `SYMMETRIC_DEFAULT` (AES-256-GCM). RSA for JWTs: no direct page — Cognito manages the signing keys internally; the public JWKS is served at `https://cognito-idp.us-east-1.amazonaws.com/us-east-1_YibFfEdDD/.well-known/jwks.json`.
+- **See in AWS Console:** AES: open any [KMS data key `alias/akwadona-tenant-*`](https://us-east-1.console.aws.amazon.com/kms/home?region=us-east-1#/kms/keys) — "Key spec" field reads `SYMMETRIC_DEFAULT` (AES-256-GCM). RSA for JWTs: no direct page — Cognito manages the signing keys internally; the public JWKS is served at `https://cognito-idp.us-east-1.amazonaws.com/us-east-1_asLqjNYHF/.well-known/jwks.json`.
 
 ---
 
