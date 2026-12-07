@@ -107,18 +107,48 @@ function daysUntil(dateStr) {
 
 // Check if medication name/generic contains any patient allergy keyword
 function checkAllergies(medicationName, genericName, patientAllergies) {
-    if (!patientAllergies || patientAllergies.length === 0) return [];
+    const allergies = normaliseAllergies(patientAllergies);
+    if (allergies.length === 0) return [];
     const medStr = `${medicationName} ${genericName || ''}`.toLowerCase();
     const warnings = [];
-    const allergies = Array.isArray(patientAllergies)
-        ? patientAllergies
-        : String(patientAllergies).split(',').map(a => a.trim());
     for (const allergy of allergies) {
         if (allergy && medStr.includes(allergy.toLowerCase())) {
             warnings.push(`Patient has known allergy to: ${allergy}`);
         }
     }
     return warnings;
+}
+
+/**
+ * 2026-11-30 PATIENT-SAFETY FIX — allergies are encrypted patient data. They
+ * were read WITHOUT decryption, so the check compared the medicine name with
+ * ciphertext and could never warn. This reads the patient row, verifies the
+ * hospital, decrypts ONLY the allergies field and returns a clean list.
+ * Note: this is a name match (e.g. "penicillin" in "Penicillin V"); it does not
+ * know drug classes (penicillin → amoxicillin). A drug-allergy class database
+ * is the follow-up for full clinical decision support.
+ */
+const { decryptItem } = require('./crypto');
+async function getPatientAllergies(patientId, tenantId) {
+    if (!patientId) return [];
+    const pk = 'PATIENT#' + String(patientId).replace(/^PATIENT#/, '');
+    const r = await db.send(new GetCommand({ TableName: TABLE_NAME, Key: { PK: pk, SK: 'PROFILE' } }));
+    if (!r.Item || r.Item.tenantId !== tenantId) return [];
+    await decryptItem(r.Item, ['allergies'], tenantId);
+    return normaliseAllergies(r.Item.allergies);
+}
+function normaliseAllergies(v) {
+    if (v === null || v === undefined || v === '') return [];
+    let list = v;
+    if (typeof v === 'string') {
+        const t = v.trim();
+        if (/^\[/.test(t)) { try { list = JSON.parse(t); } catch (_) { list = [t]; } }   // rows saved as JSON text
+        else list = t.split(/[,;\n]+/);
+    }
+    if (!Array.isArray(list)) list = [list];
+    return list
+        .map((a) => String(a && typeof a === 'object' ? (a.name || a.allergen || a.substance || '') : a).trim())
+        .filter((a) => a && !/^(none|nil|nkda|nka|no known( drug)? allergies|n\/a)$/i.test(a));
 }
 
 // ── Handler ──────────────────────────────────────────────────────────────────
@@ -450,15 +480,8 @@ exports.handler = async (event) => {
             // Fetch patient allergies — silently skip if patient belongs to
             // another tenant (defensive; should not happen).
             let patientAllergies = [];
-            try {
-                const patient = await db.send(new GetCommand({
-                    TableName: TABLE_NAME,
-                    Key: { PK: `PATIENT#${exam.patientId}`, SK: 'PROFILE' }
-                }));
-                if (patient.Item && patient.Item.tenantId === tenantId) {
-                    patientAllergies = patient.Item.allergies || [];
-                }
-            } catch (_) {}
+            try { patientAllergies = await getPatientAllergies(exam.patientId, tenantId); }
+            catch (e) { console.error('allergy lookup failed', { name: e && e.name }); }
 
             rxs.forEach(rx => {
                 const allergyWarnings = checkAllergies(rx.medication, '', patientAllergies);
@@ -476,7 +499,8 @@ exports.handler = async (event) => {
         }
 
         // Sort by date descending
-        pending.sort((a,b) => b.examDate.localeCompare(a.examDate));
+        // 2026-11-30: a record without a date must not crash the whole queue.
+        pending.sort((a, b) => String(b.examDate || '').localeCompare(String(a.examDate || '')));
         return res(200, pending);
     }
 
@@ -520,17 +544,21 @@ exports.handler = async (event) => {
             return err(409, `Insufficient stock. Available: ${inv.Item.stockQty}, Requested: ${body.quantityDispensed}`);
         }
 
-        // Allergy check — silently skip if cross-tenant.
+        // Allergy check. 2026-11-30: fails CLOSED — if the check cannot run, nothing
+        // is dispensed (it used to skip silently and dispense unchecked).
         let allergyWarnings = [];
         try {
-            const patient = await db.send(new GetCommand({ TableName: TABLE_NAME, Key: { PK: `PATIENT#${exam.Item.patientId}`, SK: 'PROFILE' } }));
+            const allergies = await getPatientAllergies(exam.Item.patientId, tenantId);
             const med = await db.send(new GetCommand({ TableName: TABLE_NAME, Key: { PK: `MED#${body.medId}`, SK: 'PROFILE' } }));
-            const patientOk = patient.Item && patient.Item.tenantId === tenantId;
-            const medOk     = med.Item     && med.Item.tenantId     === tenantId;
-            if (patientOk && medOk) {
-                allergyWarnings = checkAllergies(med.Item.name || '', med.Item.genericName || '', patient.Item.allergies || []);
-            }
-        } catch (_) {}
+            const medOk = med.Item && med.Item.tenantId === tenantId;
+            // Check against the catalogue names AND what the doctor prescribed.
+            allergyWarnings = checkAllergies(
+                [medOk ? med.Item.name : '', inv.Item.medName, rx.medication].filter(Boolean).join(' '),
+                medOk ? med.Item.genericName : '', allergies);
+        } catch (e) {
+            console.error('allergy check failed', { name: e && e.name });
+            return err(503, 'The allergy check could not run, so nothing was dispensed. Please try again.');
+        }
 
         // If allergy warning and override not confirmed — return warning for frontend to show
         if (allergyWarnings.length > 0 && !body.allergyOverrideConfirmed) {
