@@ -18,6 +18,7 @@ import { HelpersService } from '@/services/helpers-service';
 import { AuthService } from '@/services/auth.service';
 import { ConsultationListComponent } from '../consultation/consultation-list/consultation-list';
 
+import { ConsultationLauncherService } from '@/services/consultation-launcher.service';
 @Component({
     selector: 'app-patient-profile',
     standalone: true,
@@ -27,6 +28,7 @@ import { ConsultationListComponent } from '../consultation/consultation-list/con
     styleUrl: './patient-profile.scss'
 })
 export class PatientProfileComponent implements OnInit {
+    private launcher = inject(ConsultationLauncherService);
     private route = inject(ActivatedRoute);
     private router = inject(Router);
     private patientsService = inject(PatientsService);
@@ -78,45 +80,16 @@ export class PatientProfileComponent implements OnInit {
 
     // ── Start / resume consultation from appointment ──────────────────────
     startConsultation(appt: Appointment) {
-        // Already linked to a consultation → resume it (don't create a duplicate).
-        if (appt.encounterId) {
-            this.router.navigate(['/consultation', appt.encounterId]);
-            return;
-        }
-
+        // 2026-11-30 -- shared launcher: the doctor comes from the appointment,
+        // not from the signed-in user (an admin has no doctorId).
         this.startingConsultation = appt.appointmentId;
-
-        this.appointmentsService
-            .startConsultation(appt.appointmentId)
-            .pipe(catchError(() => of(null)))
-            .subscribe(() => {
-                this.consultationService
-                    .createConsultation({
-                        patientId: this.plainId,
-                        patientName: this.patientName,
-                        // Step C.3 — doctorId is canonical. Email looked up live by doctorId.
-                        doctorId:    this.auth.current?.doctorId || '',
-                        doctorName:  this.auth.current?.name || '',
-                        appointmentId: appt.appointmentId
-                    })
-                    .subscribe({
-                        next: (c) => {
-                            this.startingConsultation = null;
-                            const id = c.consultationId || (c as any).examId;
-                            // Link the consultation to the appointment so we can resume it
-                            // and so closing it can complete the appointment.
-                            if (id) {
-                                appt.encounterId = id;
-                                this.appointmentsService.linkEncounter(appt.appointmentId, id).subscribe({ error: () => {} });
-                            }
-                            this.router.navigate(['/consultation', id]);
-                        },
-                        error: (err) => {
-                            this.startingConsultation = null;
-                            this.helpers.notifyError('Error', err?.error?.message || 'Could not create consultation');
-                        }
-                    });
-            });
+        this.launcher.open(appt).subscribe({
+            next: () => (this.startingConsultation = null),
+            error: (err) => {
+                this.startingConsultation = null;
+                this.helpers.notifyError('Error', err?.error?.message || err?.error?.error || err?.message || 'Could not create consultation');
+            }
+        });
     }
 
     // ── Restore ───────────────────────────────────────────────────────────

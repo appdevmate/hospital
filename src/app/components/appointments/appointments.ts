@@ -23,6 +23,7 @@ import { DoctorsService, Doctor } from '@/services/doctors.service';
 import { PatientsService, Patient } from '@/services/patients.service';
 import { HelpersService } from '@/services/helpers-service';
 import { AuthService } from '@/services/auth.service';
+import { ConsultationLauncherService } from '@/services/consultation-launcher.service';
 
 const STATUS_SEVERITY: Record<string, 'success' | 'warn' | 'danger' | 'secondary' | 'info' | 'contrast'> = {
     scheduled: 'warn',
@@ -71,6 +72,7 @@ export class AppointmentsComponent implements OnInit, AfterViewInit {
     private confirmationService = inject(ConfirmationService);
     private cd = inject(ChangeDetectorRef);
     auth = inject(AuthService);
+    private launcher = inject(ConsultationLauncherService);
 
     // ── State ─────────────────────────────────────────────────────────────────
     private _rows = signal<Appointment[]>([]);
@@ -731,13 +733,11 @@ export class AppointmentsComponent implements OnInit, AfterViewInit {
         });
     }
 
+    /** 2026-11-30 -- create (or resume) the consultation and open it. */
     startConsultation(appt: Appointment) {
-        this.appointmentsService.startConsultation(appt.appointmentId).subscribe({
-            next: (updated) => {
-                this.updateRow(updated);
-                this.helpers.notifySuccess(`Consultation started for ${appt.patientName}.`);
-            },
-            error: () => this.helpers.notifyError('Error', 'Failed to start consultation.')
+        this.launcher.open(appt).subscribe({
+            next: () => this.helpers.notifySuccess(`Consultation opened for ${appt.patientName}.`),
+            error: (err) => this.helpers.notifyError('Error', err?.error?.message || err?.error?.error || err?.message || 'Failed to start consultation.')
         });
     }
 

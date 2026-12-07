@@ -72,7 +72,9 @@ function getCaller(event) {
     return {
         email:    (claims.email || claims['cognito:username'] || '').toLowerCase().trim(),
         isAdmin:  arr.some(g => ['admin','Admin','developer','Developer','Developers'].includes(g.trim())),
-        isDoctor: arr.some(g => ['doctor','Doctor','Doctors'].includes(g.trim()))
+        isDoctor: arr.some(g => ['doctor','Doctor','Doctors'].includes(g.trim())),
+        // 2026-11-30 -- set by the pre-token Lambda for doctor logins (bare UUID).
+        doctorId: claims.doctorId ? String(claims.doctorId).replace(/^DOCTOR#/, '') : null
     };
 }
 
@@ -284,12 +286,12 @@ exports.handler = async (event) => {
 
         if (!body.patientId)   return err(400, 'patientId is required');
         if (!body.patientName) return err(400, 'patientName is required');
-        if (!body.doctorEmail) return err(400, 'doctorEmail is required');
+        // 2026-11-30 -- doctorEmail is no longer required (doctorId is the key, Step C.3).
         if (!body.doctorId)    return err(400, 'doctorId is required');
 
-        // Doctors may only write into their own chart.
+        // Doctors may only write into their own chart (compared by doctorId).
         if (caller.isDoctor && !caller.isAdmin
-            && body.doctorEmail.toLowerCase().trim() !== caller.email) {
+            && String(body.doctorId).replace(/^DOCTOR#/, '') !== caller.doctorId) {
             return err(403, 'Doctors can only create examinations for themselves');
         }
 
@@ -362,7 +364,7 @@ exports.handler = async (event) => {
             if (e.name !== 'ConditionalCheckFailedException') throw e;
         }
 
-        await writeAudit('CREATE', 'EXAMINATION', id, body.doctorEmail, body.doctorName, null, exam, ipAddress);
+        await writeAudit('CREATE', 'EXAMINATION', id, caller.email, body.doctorName, null, exam, ipAddress);
 
         const response = res(201, exam);
         await storeIdempotency(cid, response);
@@ -374,31 +376,23 @@ exports.handler = async (event) => {
         const patientId   = event.queryStringParameters?.patientId;
         const doctorEmail = event.queryStringParameters?.doctorEmail;
 
-        // Query by doctorEmail using GSI — returns all exams for this doctor.
-        // Step 2d-4 — also filter by tenantId.
-        if (doctorEmail && !patientId) {
-            const result = await db.send(new QueryCommand({
-                TableName:                 TABLE_NAME,
-                IndexName:                 'doctorEmail-createdAt-index',
-                KeyConditionExpression:    'doctorEmail = :de',
-                FilterExpression:          'tenantId = :tnt',
-                ExpressionAttributeValues: { ':de': doctorEmail.toLowerCase().trim(), ':tnt': tenantId }
-            }));
-            const items = (result.Items || []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-            // Step 3 — decrypt PHI on every returned exam before responding.
-            await decryptItems(items, EXAMINATION_PHI_FIELDS, tenantId);
-            return res(200, items);
+        // 2026-11-30 -- examination rows store doctorId, never doctorEmail (Step C.3),
+        // so the old doctorEmail filters matched nothing and a doctor saw no
+        // consultations. "Only mine" (a doctor login, or the legacy ?doctorEmail=
+        // the screen still sends for doctors) is now matched by the doctorId claim.
+        // Step 2d-4 — tenantId is always in the filter.
+        const onlyMine = caller.isDoctor && !caller.isAdmin && (!!doctorEmail || !patientId);
+        if (!patientId && !onlyMine) return err(400, 'patientId is required');
+
+        const parts      = ['tenantId = :tnt'];
+        const filterVals = { ':et': 'EXAMINATION', ':tnt': tenantId };
+        if (patientId) { parts.push('patientId = :pid'); filterVals[':pid'] = patientId; }
+        if (onlyMine) {
+            parts.push('(doctorId = :did OR doctorId = :didp)');
+            filterVals[':did']  = caller.doctorId || '__none__';
+            filterVals[':didp'] = 'DOCTOR#' + (caller.doctorId || '__none__');
         }
-
-        // Query by patientId using EntityType-index (existing behaviour)
-        if (!patientId) return err(400, 'patientId is required');
-
-        // Step 2d-4 — always include tenantId in the filter expression.
-        const filterExp  = doctorEmail
-            ? 'patientId = :pid AND doctorEmail = :de AND tenantId = :tnt'
-            : 'patientId = :pid AND tenantId = :tnt';
-        const filterVals = { ':et': 'EXAMINATION', ':pid': patientId, ':tnt': tenantId };
-        if (doctorEmail) filterVals[':de'] = doctorEmail.toLowerCase().trim();
+        const filterExp = parts.join(' AND ');
 
         const result = await db.send(new QueryCommand({
             TableName:                 TABLE_NAME,
@@ -538,7 +532,7 @@ exports.handler = async (event) => {
         }
 
         await writeAudit('UPDATE', 'EXAMINATION', examId,
-            body.doctorEmail || exam.doctorEmail, body.doctorName || exam.doctorName,
+            caller.email, body.doctorName || exam.doctorName,
             before, body, ipAddress);
 
         const updated = await db.send(new GetCommand({
@@ -591,7 +585,7 @@ exports.handler = async (event) => {
         }
 
         await writeAudit('SIGNOFF', 'EXAMINATION', examId,
-            body.doctorEmail || exam.doctorEmail, body.doctorName || exam.doctorName,
+            caller.email, body.doctorName || exam.doctorName,
             { status: 'draft' }, { status: 'completed', signedOffAt: now }, ipAddress);
 
         // Closing a consultation completes its linked appointment, so it no
@@ -610,7 +604,7 @@ exports.handler = async (event) => {
                     Key:                       { PK: `APPOINTMENT#${exam.appointmentId}`, SK: 'PROFILE' },
                     UpdateExpression:          'SET #status = :completed, #updatedAt = :ua, #updatedBy = :ub, #checkedOutAt = if_not_exists(#checkedOutAt, :ua)',
                     ExpressionAttributeNames:  { '#status': 'status', '#updatedAt': 'updatedAt', '#updatedBy': 'updatedBy', '#checkedOutAt': 'checkedOutAt', ...g.ExpressionAttributeNames },
-                    ExpressionAttributeValues: { ':completed': 'completed', ':ua': now, ':ub': (body.doctorEmail || exam.doctorEmail || 'system'), ':cancelled': 'cancelled', ...g.ExpressionAttributeValues },
+                    ExpressionAttributeValues: { ':completed': 'completed', ':ua': now, ':ub': (caller.email || 'system'), ':cancelled': 'cancelled', ...g.ExpressionAttributeValues },
                     ConditionExpression:       g.ConditionExpression
                 }));
             } catch (e) {

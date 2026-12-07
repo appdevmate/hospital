@@ -38,8 +38,9 @@
         @if ((auth.isDoctor || auth.isAdmin || auth.isDeveloper) && row.status === 'scheduled') {
         <p-button icon="pi pi-sign-in" text severity="success" (onClick)="checkIn(row)" pTooltip="Check In" tooltipPosition="top" />
         }
-        @if ((auth.isDoctor || auth.isAdmin || auth.isDeveloper) && row.status === 'checked-in') {
-        <p-button icon="pi pi-play" text severity="info" (onClick)="startConsultation(row)" pTooltip="Start Consultation" tooltipPosition="top" />
+        @if ((auth.isDoctor || auth.isAdmin || auth.isDeveloper) && (row.status === 'checked-in' || row.status === 'in-progress')) {
+        <p-button icon="pi pi-play" text severity="info" (onClick)="startConsultation(row)"
+                  [pTooltip]="row.status === 'in-progress' ? 'Open Consultation' : 'Start Consultation'" tooltipPosition="top" />
         }
     </div>
 </ng-template>
