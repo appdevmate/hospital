@@ -39,6 +39,11 @@ encryption, Cognito (staff pool + separate patient pool), four CDK stacks
 
 ## Working with the founder (Sami)
 
+- **Write in very simple English** (account skill `simple-english-answers`): everyday words, a short
+  bold title, 2–4 short points, one idea per point. Say "closed" not "archived", "check" not "validate".
+- Every job is company work: record it on `company\knowledge\projects\akwadona` (see the
+  `company-orchestrator` skill).
+
 - He deploys (`cdk deploy`, frontend build + S3 sync + CloudFront invalidation) from his PC;
   give him copy-paste PowerShell blocks. Never put passwords in files, chat or scripts.
 - Short replies, easy English, abbreviations expanded on first use, a real-life analogy for
